@@ -21,6 +21,14 @@
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const controls = document.createElement('div'); controls.className = 'mishwar-map-provider-controls';
   controls.append(button, status); parent.append(controls);
+  const captainStatus = rider ? document.createElement('span') : null;
+  let captainPin = null;
+  if (captainStatus) {
+    captainStatus.id = 'mishwar-google-captain-status';
+    captainStatus.className = 'mishwar-map-provider-status';
+    captainStatus.setAttribute('role', 'status');
+    controls.append(captainStatus);
+  }
   const getCurrent = () => {
     const source = leaflet(); const center = source?.getCenter?.();
     return center && valid(center) ? {lat: center.lat, lng: center.lng} : {lat: 24.7136, lng: 46.6753};
@@ -65,6 +73,24 @@
       if (path.length >= 2) polyline = new googleMaps.Polyline({map:googleMap,path,strokeColor:'#06b6d4',strokeOpacity:.9,strokeWeight:5,clickable:false});
     }
   }
+  function syncCaptain() {
+    if (!rider) return;
+    const point = enabled ? window.MishwarTracking?.currentLocation?.() : null;
+    if (!valid(point)) {
+      captainPin?.setMap(null); captainPin = null;
+      captainStatus.textContent = '';
+      return;
+    }
+    const options = {
+      center: {lat:point.lat,lng:point.lng}, radius:20, fillColor:point.live?'#7c3aed':'#64748b',
+      strokeColor:'#fff', strokeWeight:3, strokeOpacity:1, fillOpacity:point.live?1:.55, clickable:false,
+    };
+    if (!captainPin) captainPin = new globalThis.google.maps.Circle({map:googleMap,...options});
+    else captainPin.setOptions(options);
+    const label = point.live ? 'موقع الكابتن المباشر' : 'آخر موقع — الاتصال غير حديث';
+    if (captainStatus.textContent !== label) captainStatus.textContent = label;
+  }
+  if (rider) window.addEventListener('mishwar-captain-tracking-changed', syncCaptain);
   let previousShape = '';
   function sync() {
     if (!enabled || document.hidden || !googleMap) return;
@@ -91,13 +117,14 @@
       const original = rider ? document.getElementById('live-map') : mapElement;
       if (original) original.style.visibility = 'hidden';
       button.textContent = 'الخريطة الأصلية'; button.setAttribute('aria-pressed','true');
-      note('Google Maps'); previousShape = ''; sync();
+      note('Google Maps'); previousShape = ''; sync(); syncCaptain();
       if (!syncTimer) syncTimer = setInterval(sync,1500);
     } catch { note('تعذر تحميل Google Maps؛ الخريطة الحالية ما زالت متاحة'); disable(); }
     finally { button.disabled = false; }
   }
   function disable() {
     enabled = false; if (layer) layer.hidden = true;
+    syncCaptain();
     const original = rider ? document.getElementById('live-map') : mapElement;
     if (original) original.style.visibility = '';
     if (googleMap && leaflet()) {const c=googleMap.getCenter();if (c) leaflet().setView([c.lat(),c.lng()],googleMap.getZoom(),{animate:false});leaflet().invalidateSize?.();}

@@ -7,6 +7,15 @@
   const online=()=>typeof navigator==='undefined'||navigator.onLine!==false;
   const validLocation=p=>validPoint(p)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180&&(p.accuracy===undefined||Number.isFinite(p.accuracy)&&p.accuracy>=0&&p.accuracy<=150);
   const fresh=p=>validLocation(p)&&p.fresh===true&&!awaitingLocation&&Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=Date.now()+5000&&Date.now()-Date.parse(p.at)<freshFor&&online();
+  // Both map renderers show the same accepted sample, never the raw trip payload.
+  function currentLocation(){return sample?{lat:sample.lat,lng:sample.lng,live:fresh(sample)}:null}
+  let publishedLocation=null;
+  function publishLocation(){
+    const location=currentLocation();
+    if(location?.lat===publishedLocation?.lat&&location?.lng===publishedLocation?.lng&&location?.live===publishedLocation?.live)return;
+    publishedLocation=location;
+    window.dispatchEvent?.(new Event('mishwar-captain-tracking-changed'));
+  }
   function bearing(a,b){const x=radians(b.lng-a.lng),y=Math.sin(x)*Math.cos(radians(b.lat)),z=Math.cos(radians(a.lat))*Math.sin(radians(b.lat))-Math.sin(radians(a.lat))*Math.cos(radians(b.lat))*Math.cos(x);return(Math.atan2(y,z)*180/Math.PI+360)%360}
   function distance(a,b){const x=Math.sin(radians(b.lat-a.lat)/2)**2+Math.cos(radians(a.lat))*Math.cos(radians(b.lat))*Math.sin(radians(b.lng-a.lng)/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.min(1,x)))}
   function lerp(a,b,f){const p=Math.max(0,Math.min(1,f));return{lat:a.lat+(b.lat-a.lat)*p,lng:a.lng+(b.lng-a.lng)*p}}
@@ -14,6 +23,7 @@
   function clear(){
     cancelAnimationFrame(frame);cancelAnimationFrame(fitFrame);frame=0;fitFrame=0;if(ageTimer!==null)clearInterval(ageTimer);ageTimer=null;
     marker?.remove();control?.remove();marker=null;control=null;sample=null;trip='';rotation=0;awaitingLocation=false;
+    publishLocation();
   }
   function paint(){
     const live=fresh(sample),button=document.querySelector('.captain-follow');
@@ -23,6 +33,7 @@
     marker?.getElement()?.classList.toggle('location-stale',!live);
     marker?.setOpacity?.(live?1:.5);
     if(!live)cancelAnimationFrame(frame);
+    publishLocation();
   }
   function startAging(){if(marker&&ageTimer===null)ageTimer=setInterval(paint,1000)}
   function markStale(){awaitingLocation=true;if(marker)paint()}
@@ -76,7 +87,7 @@
   const motionChanged=()=>{if(!reducedMotion())return;cancelAnimationFrame(frame);cancelAnimationFrame(fitFrame);frame=0;fitFrame=0;if(typeof liveMap!=='undefined')liveMap?.stop?.();if(marker&&fresh(sample))marker.setLatLng([sample.lat,sample.lng]);const el=marker?.getElement()?.querySelector('.captain-car-body');if(el)el.style.transition='none';if(marker)paint()};
   if(motionPreference?.addEventListener)motionPreference.addEventListener('change',motionChanged);else motionPreference?.addListener?.(motionChanged);
   window.addEventListener('mishwar-motion-changed',motionChanged);
-  window.MishwarTracking={update,clear,markStale,bearing,interpolate:lerp};
+  window.MishwarTracking={update,clear,markStale,currentLocation,bearing,interpolate:lerp};
   window.addEventListener('mishwar-trip-updated',e=>update(e.detail));
   window.addEventListener('mishwar-account-reset',clear);
   window.addEventListener('offline',markStale);
