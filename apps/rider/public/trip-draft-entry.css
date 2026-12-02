@@ -1,0 +1,19 @@
+/* Local text-only ride draft preview. */
+.trip-draft-entry{display:flex;flex-direction:column;gap:2px;align-items:flex-start;width:100%;text-align:start;padding:12px 14px;margin-block:8px 2px;border:1px solid #a5dce5;border-radius:14px;background:#ecfafc;color:#123d48}
+.trip-draft-entry strong{font-size:15px}.trip-draft-entry small{font-size:12px}
+.trip-draft-entry:focus-visible,.trip-draft-dialog :focus-visible{outline:2px solid #0e7490;outline-offset:2px}
+.trip-draft-dialog{width:min(92vw,460px);max-height:88dvh;margin:auto;padding:16px;border:1px solid var(--line,#cee3e8);border-radius:20px;background:var(--mw-surface,#fff);color:var(--mw-text,#12313b);overflow:auto}
+.trip-draft-dialog::backdrop{background:#082f49a8}
+.trip-draft-heading{display:flex;gap:10px;justify-content:space-between;align-items:center}
+.trip-draft-heading h2{font-size:20px;margin:0}
+.trip-draft-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.trip-draft-values>div{padding:8px 7px;border:1px solid var(--line,#cee3e8);border-radius:10px}
+.trip-draft-values dt{font-size:12px}
+.trip-draft-values dd{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.trip-draft-dialog form{display:grid;gap:8px}
+.trip-draft-dialog input{width:100%;min-height:44px;font:inherit;padding:8px 10px;border:1px solid var(--line,#9bbfc8);border-radius:10px;background:inherit;color:inherit}
+.trip-draft-dialog button{min-height:44px}
+.trip-draft-dialog [data-draft-status]{font-weight:700;min-height:1.5em}
+.trip-draft-reset{margin-block-start:8px}
+@media(max-height:540px){.trip-draft-dialog{max-height:calc(var(--visible-height,100dvh) - 14px)}}
+html[data-theme="dark"] .trip-draft-entry{background:#173b47;color:#ddf8fb;border-color:#3c6875}
