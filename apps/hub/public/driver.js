@@ -32,7 +32,20 @@ async function change(payload){if(captainAuthBlocked||busy)return;busy=true;chan
  const result=await api(payload);if(payload.action==='available'&&data){data.available=result.available===true;window.syncCaptainGPS?.();render();}
  lastFullSync=0;window.invalidateDriverHistory?.();toast(payload.action==='available'?(result.available?'أنت متاح الآن لاستقبال الطلبات':'تم إيقاف استقبال الطلبات'):'تم تحديث البيانات');
 } catch(e){toast(e.message);if(payload.action==='available')lastFullSync=0;}finally{busy=false;await refresh(true)}}
-function navigationLink(t){const stop=t.stopProgress?.stops?.find(s=>s.status!=='departed');const p=t.status==='riding'?(stop?.point||t.destination):t.pickup;const label=t.status==='riding'?'التوجه إلى الوجهة عبر Google Maps':'التوجه إلى الراكب عبر Google Maps';if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng))return '';return `<a class="driver-navigation" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat+','+p.lng)}&travelmode=driving&dir_action=navigate" target="_blank" rel="noopener noreferrer">↗ ${label}</a>`}
+// The in-app marker and external navigation use the same active waypoint.
+function captainNavigationTarget(t){
+ if(!t||!['arriving','arrived','riding'].includes(t.status))return null;
+ const stops=t.stopProgress?.stops;
+ const stop=t.status==='riding'&&Array.isArray(stops)?stops.find(s=>['pending','arrived'].includes(s?.status)):null;
+ const point=t.status==='riding'?(stop?stop.point:t.destination):t.pickup;
+ if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lng)||Math.abs(point.lat)>90||Math.abs(point.lng)>180)return null;
+ return {point,label:t.status!=='riding'?'نقطة التقاء الراكب':stop?'المحطة التالية':'الوجهة النهائية',action:t.status!=='riding'?'التوجه إلى الراكب عبر Google Maps':stop?'التوجه إلى المحطة التالية عبر Google Maps':'التوجه إلى الوجهة عبر Google Maps'};
+}
+function navigationLink(t){
+ const target=captainNavigationTarget(t);if(!target)return '';
+ const p=target.point;
+ return `<a class="driver-navigation" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat+','+p.lng)}&travelmode=driving&dir_action=navigate" target="_blank" rel="noopener noreferrer">↗ ${target.action}</a>`;
+}
 const destinationText=(ar,en)=>window.MishwarLang?.get()==='en'?en:ar;
 let cashConfirmationTrip=null,cashConfirmationAmount=null;
 function destinationChangeCard(t){

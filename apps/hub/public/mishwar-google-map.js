@@ -21,6 +21,13 @@
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const controls = document.createElement('div'); controls.className = 'mishwar-map-provider-controls';
   controls.append(button, status); parent.append(controls);
+  const targetStatus = rider ? null : document.createElement('span');
+  if (targetStatus) {
+    targetStatus.id = 'mishwar-google-target-status';
+    targetStatus.className = 'mishwar-map-provider-status';
+    targetStatus.setAttribute('role', 'status');
+    controls.append(targetStatus);
+  }
   const getCurrent = () => {
     const source = leaflet(); const center = source?.getCenter?.();
     return center && valid(center) ? {lat: center.lat, lng: center.lng} : {lat: 24.7136, lng: 46.6753};
@@ -46,13 +53,13 @@
     }).catch(error => { loading = null; throw error; });
     return loading;
   }
-  function markers() {
+  function markers(target) {
     for (const circle of circles) circle.setMap(null); circles = [];
     if (polyline) { polyline.setMap(null); polyline = null; }
     const googleMaps = globalThis.google?.maps;
     if (!enabled || !googleMaps || !googleMap) return;
     const riderPickup = typeof pickupPoint !== 'undefined' ? pickupPoint : null;
-    const destination = rider ? (typeof state !== 'undefined' ? state?.destination : null) : (typeof data !== 'undefined' ? data?.current?.destination : null);
+    const destination = rider ? (typeof state !== 'undefined' ? state?.destination : null) : target?.point;
     const captain = !rider && globalThis.captainGPS ? globalThis.captainGPS : null;
     const points = rider ? [{p:riderPickup,color:'#06b6d4'},{p:destination,color:'#083344'}] : [{p:captain,color:'#06b6d4'},{p:destination,color:'#083344'}];
     for (const {p,color} of points) if (valid(p)) {
@@ -69,10 +76,15 @@
   function sync() {
     if (!enabled || document.hidden || !googleMap) return;
     const trip = !rider && typeof data !== 'undefined' ? data?.current : null;
+    const target = !rider && typeof captainNavigationTarget === 'function' ? captainNavigationTarget(trip) : null;
     if (!rider) routeGeometry = trip?.route?.geometry || null;
-    const candidate = rider ? [typeof pickupPoint !== 'undefined' ? pickupPoint : null,typeof state !== 'undefined' ? state?.destination : null,routeGeometry] : [globalThis.captainGPS || null,trip?.destination || null,routeGeometry];
+    if (!rider && !target) routeGeometry = null;
+    const candidate = rider ? [typeof pickupPoint !== 'undefined' ? pickupPoint : null,typeof state !== 'undefined' ? state?.destination : null,routeGeometry] : [globalThis.captainGPS || null,target,routeGeometry];
     const shape = JSON.stringify(candidate);
-    if (shape !== previousShape) {previousShape = shape;markers();}
+    if (shape !== previousShape) {
+      previousShape = shape; markers(target);
+      if (targetStatus) targetStatus.textContent = target?.label || '';
+    }
   }
   async function enable() {
     button.disabled = true; note('جارٍ تحميل خرائط Google…');
@@ -99,6 +111,7 @@
   }
   function disable() {
     enabled = false; if (layer) layer.hidden = true;
+    if (targetStatus) targetStatus.textContent = '';
     const original = rider ? document.getElementById('live-map') : mapElement;
     if (original) original.style.visibility = '';
     if (googleMap && leaflet()) {const c=googleMap.getCenter();if (c) leaflet().setView([c.lat(),c.lng()],googleMap.getZoom(),{animate:false});leaflet().invalidateSize?.();}
