@@ -256,3 +256,59 @@ test('booking and payment mutations remain one attempt without a tracking timeou
     reply.resolve(response({ok:true,accountKey:A}));await pending;assert.equal(done,true);
   }
 });
+
+test('confirmed rider cancellation supersedes an in-flight trip read without replaying the cancellation',async()=>{
+  const old=deferred();
+  const trip={id:'trip-cancel-race',status:'arriving',method:'cash',
+    pickup:{name:'Test pickup',lat:24.7,lng:46.6},destination:{name:'Test destination',lat:24.71,lng:46.61}};
+  const h=liveHarness((_,body,n)=>{
+    if(n===1)return response({...liveData(),trip});
+    if(body.action==='live_cancel')return response({ok:true,accountKey:A});
+    if(n===2)return old.promise;
+    return response({...liveData(),recentTrip:{...trip,status:'cancelled'}});
+  },{full:true});
+  let confirm;
+  h.c.showTripCancellation=(role,submit)=>{assert.equal(role,'rider');confirm=submit};
+  await flush();
+  assert.equal(h.node('#map-status-text').textContent,'الكابتن في الطريق إليك');
+  const beforeCancel=h.c.refreshMishwarTrip();
+  await flush();
+  const button={dataset:{},hasAttribute:name=>name==='data-live-cancel'};
+  for(const fn of h.listeners.get('document:click'))await fn({target:{closest:()=>button}});
+  await confirm({reason:'changed_plans'});
+  assert.equal(h.node('#map-status-text').textContent,'تم إلغاء الرحلة');
+  assert.equal(h.calls[1].options.signal.aborted,true);
+  assert.deepEqual(h.calls.map(({body})=>body.action),['live_session','live_watch','live_cancel','live_session']);
+  assert.equal(h.calls[3].body.tripId,trip.id);
+  old.resolve(response({...liveData(),trip}));
+  assert.equal(await beforeCancel,false);
+  await flush();
+  assert.equal(h.node('#map-status-text').textContent,'تم إلغاء الرحلة');
+  assert.equal(h.calls.filter(({body})=>body.action==='live_cancel').length,1);
+});
+
+test('a server-rejected rider cancellation surfaces its error and normal tracking can recover',async()=>{
+  const old=deferred();
+  const trip={id:'trip-cancel-rejected',status:'arriving',method:'cash',
+    pickup:{name:'Test pickup',lat:24.7,lng:46.6},destination:{name:'Test destination',lat:24.71,lng:46.61}};
+  const h=liveHarness((_,body,n)=>{
+    if(n===2)return old.promise;
+    if(body.action==='live_cancel')return response({error:'Cancellation rejected'},409);
+    return response({...liveData(),trip});
+  },{full:true});
+  let confirm;
+  h.c.showTripCancellation=(_,submit)=>{confirm=submit};
+  await flush();
+  const beforeCancel=h.c.refreshMishwarTrip();
+  await flush();
+  const button={dataset:{},hasAttribute:name=>name==='data-live-cancel'};
+  for(const fn of h.listeners.get('document:click'))await fn({target:{closest:()=>button}});
+  await assert.rejects(confirm({reason:'changed_plans'}),/Cancellation rejected/);
+  assert.equal(await beforeCancel,false);
+  assert.equal(h.node('#map-status-text').textContent,'الكابتن في الطريق إليك');
+  assert.equal(await h.c.refreshMishwarTrip(),true);
+  assert.equal(h.calls.filter(({body})=>body.action==='live_cancel').length,1);
+  old.resolve(response({...liveData(),recentTrip:{...trip,status:'cancelled'}}));
+  await flush();
+  assert.equal(h.node('#map-status-text').textContent,'الكابتن في الطريق إليك');
+});
