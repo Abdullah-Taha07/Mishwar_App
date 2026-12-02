@@ -23,3 +23,7 @@
 /* Pilot hotfix: no status banner in rider header. */
 #background-notifications-button[hidden]{display:none!important}
 #background-notifications-button:not([hidden]){margin:0!important;flex:0 0 32px!important;max-width:32px!important}
+
+.notifications-device{margin-block:0 12px;padding:12px;border:1px solid var(--line);border-radius:14px}
+.notifications-device summary{min-height:32px;cursor:pointer;font-weight:700}
+.notifications-device [data-rider-notification-settings] button{min-height:44px}

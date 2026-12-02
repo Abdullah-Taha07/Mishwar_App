@@ -62,7 +62,7 @@
     const riderPickup = typeof pickupPoint !== 'undefined' ? pickupPoint : null;
     const destination = rider ? (typeof state !== 'undefined' ? state?.destination : null) : (typeof data !== 'undefined' ? data?.current?.destination : null);
     const captain = !rider && globalThis.captainGPS ? globalThis.captainGPS : null;
-    const points = rider ? [{p:riderPickup,color:'#06b6d4'},{p:destination,color:'#083344'}] : [{p:captain,color:'#06b6d4'},{p:destination,color:'#083344'}];
+    const points = rider ? [{p:riderPickup,color:'#06b6d4'},{p:destination,color:'#083344'},{p:window.getMishwarMapPickPreview?.(),color:'#ed9d35'}] : [{p:captain,color:'#06b6d4'},{p:destination,color:'#083344'}];
     for (const {p,color} of points) if (valid(p)) {
       const circle = new googleMaps.Circle({map:googleMap,center:{lat:p.lat,lng:p.lng},radius:14,strokeColor:'#ffffff',strokeWeight:3,strokeOpacity:1,fillColor:color,fillOpacity:1,clickable:false});
       circles.push(circle);
@@ -95,7 +95,7 @@
   function sync() {
     if (!enabled || document.hidden || !googleMap) return;
     const trip = !rider && typeof data !== 'undefined' ? data?.current : null;
-    const candidate = rider ? [typeof pickupPoint !== 'undefined' ? pickupPoint : null,typeof state !== 'undefined' ? state?.destination : null,routeGeometry] : [globalThis.captainGPS || null,trip?.destination || null,routeGeometry];
+    const candidate = rider ? [typeof pickupPoint !== 'undefined' ? pickupPoint : null,typeof state !== 'undefined' ? state?.destination : null,window.getMishwarMapPickPreview?.(),routeGeometry] : [globalThis.captainGPS || null,trip?.destination || null,routeGeometry];
     const shape = JSON.stringify(candidate);
     if (shape !== previousShape) {previousShape = shape;markers();}
   }
@@ -132,6 +132,20 @@
     if (syncTimer !== null) {clearInterval(syncTimer);syncTimer = null;}
   }
   button.addEventListener('click',() => { if (enabled) {disable();note('الخريطة الأصلية');} else void enable(); });
+  if (rider) window.getMishwarGoogleMapCenter = () => {
+    if (!enabled || !googleMap) return null;
+    const c = googleMap.getCenter();
+    const point = c ? {lat:c.lat(),lng:c.lng()} : null;
+    return valid(point) ? point : null;
+  };
+  if (rider) {
+    window.addEventListener('mishwar-map-pick-preview',sync);
+    window.zoomMishwarGoogleMap = delta => {
+      if (!enabled || !googleMap) return false;
+      googleMap.setZoom(Math.max(3,Math.min(20,googleMap.getZoom()+delta)));
+      return true;
+    };
+  }
   const oldDraw = window.drawMishwarRoute;
   if (rider && typeof oldDraw === 'function') window.drawMishwarRoute = function(route) {routeGeometry = route?.geometry || null;const out=oldDraw.apply(this,arguments);sync();return out;};
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(syncTimer!==null){clearInterval(syncTimer);syncTimer=null}}else if(enabled){sync();syncTimer ??= setInterval(sync,1500)}});

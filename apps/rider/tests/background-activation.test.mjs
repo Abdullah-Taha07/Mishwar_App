@@ -48,8 +48,10 @@ function harness(role,{permission='default',supported=true}={}){
   sandbox.window=sandbox;
   if(supported){sandbox.PushManager=class{};sandbox.Notification={permission,requestPermission:async()=>{state.permissions++;const value=await state.permissionHandler();sandbox.Notification.permission=value;return value}}}
   vm.runInNewContext(file(role),sandbox,{filename:role+'-app-background.js'});
-  const button=nodes.find(item=>item.id==='background-notifications-button');
-  return {c:sandbox,state,calls,dialogs,button,header,subscription,timers,
+  const settings=node('settings');if(role==='rider')sandbox.mountMishwarBackgroundSettings(settings);
+  const button=nodes.find(item=>item.id===(role==='rider'?'rider-background-settings':'background-notifications-button'));
+  const registered=()=>button.attributes.get(role==='rider'?'data-registered':'aria-pressed');
+  return {c:sandbox,state,calls,dialogs,button,header,settings,registered,subscription,timers,
     enable:()=>role==='rider'?sandbox.enableMishwarBackground():sandbox.enableMishwarPush(),
     event:(key,event={target:{closest:()=>null}})=>{for(const fn of listeners.get(key)||[])fn(event)},
     message:()=>dialogs.at(-1)?.children[1]?.textContent||'',
@@ -57,11 +59,24 @@ function harness(role,{permission='default',supported=true}={}){
   };
 }
 
-test('rider activation entry is appended before the bell and exempt from the header hiding rule',()=>{
-  const h=harness('rider');assert.equal(h.header.children[0],h.button);
-  assert.equal(h.button.attributes.get('aria-label'),'تفعيل إشعارات الخلفية');
-  const css=readFileSync(new URL('../public/ride-ui.css',import.meta.url),'utf8');
-  assert.match(css,/:not\(#background-notifications-button\)/);
+test('rider has one header bell and mounts activation inside its notification settings',()=>{
+  const h=harness('rider');
+  assert.deepEqual(h.header.children.map(child=>child.tag),['bell']);
+  assert.equal(h.settings.children[1],h.button);
+  assert.match(h.settings.children[0].textContent,/لم تمنح/);
+  const ui=readFileSync(new URL('../public/ride-ui.js',import.meta.url),'utf8');
+  assert.match(ui,/data-rider-notification-settings/);
+});
+
+test('rider separates browser permission from confirmed device registration',async()=>{
+  const allowed=harness('rider',{permission:'granted'});await flush();
+  assert.match(allowed.settings.children[0].textContent,/غير مؤكد/);
+  assert.equal(allowed.registered(),'false');
+  assert.equal(await allowed.enable(),true);
+  assert.match(allowed.settings.children[0].textContent,/مسجل لإشعارات الرحلة/);
+  const blocked=harness('rider',{permission:'denied'});await flush();
+  assert.match(blocked.settings.children[0].textContent,/محظورة/);
+  assert.equal(await blocked.enable(),false);assert.equal(blocked.state.permissions,0);assert.equal(blocked.calls.length,0);
 });
 
 for(const role of ['rider','captain']){
@@ -74,7 +89,7 @@ for(const role of ['rider','captain']){
     const h=harness(role),pending=deferred();h.state.permissionHandler=()=>pending.promise;
     const first=h.enable(),second=h.enable();assert.equal(first,second);await flush();assert.equal(h.state.permissions,1);
     pending.resolve('granted');assert.equal(await first,true);assert.equal(h.state.subscriptions,1);assert.equal(h.state.registrations,1);
-    assert.equal(h.button.disabled,false);assert.equal(h.button.attributes.get('aria-pressed'),'true');
+    assert.equal(h.button.disabled,false);assert.equal(h.registered(),'true');
     assert.equal(h.calls.filter(call=>call.path==='/api/background?action=config').length,1);
     assert.ok(h.calls.every(call=>call.data?.action!=='ack'));
   });
@@ -83,7 +98,7 @@ for(const role of ['rider','captain']){
     const operation=h.enable();await flush();assert.equal(h.button.disabled,true);
     await h.advance(15000);assert.equal(await operation,false);assert.equal(h.button.disabled,false);assert.match(h.message(),/انتهت مهلة/);
     pending.resolve({pushManager:{getSubscription:async()=>null,subscribe:async()=>h.subscription}});await flush();
-    assert.equal(h.state.registrations,0);assert.equal(h.button.attributes.get('aria-pressed'),'false');
+    assert.equal(h.state.registrations,0);assert.equal(h.registered(),'false');
   });
   test(role+' fetch and JSON hangs are bounded even when transport ignores abort',async()=>{
     for(const bodyHang of [false,true]){
@@ -116,7 +131,7 @@ for(const role of ['rider','captain']){
     const denied=harness(role);denied.state.permissionHandler=async()=> 'denied';assert.equal(await denied.enable(),false);
     assert.equal(denied.state.registrations,0);assert.match(denied.message(),/لم يُسمح/);
     const failed=harness(role);failed.state.handler=(_,__,data)=>data?.action==='register'?response({},503):undefined;
-    assert.equal(await failed.enable(),false);assert.equal(failed.button.attributes.get('aria-pressed'),'false');assert.equal(failed.button.disabled,false);
+    assert.equal(await failed.enable(),false);assert.equal(failed.registered(),'false');assert.equal(failed.button.disabled,false);
     for(const source of ['json','native']){
       const unexpected=harness(role);
       if(source==='json')unexpected.state.handler=path=>path==='/api/background?action=config'?{ok:true,status:200,json:async()=>{throw SyntaxError('Unexpected token in fixture-secret response')}}:undefined;
@@ -128,8 +143,8 @@ for(const role of ['rider','captain']){
   test(role+' a hung registration cannot report success after the operation deadline',async()=>{
     const h=harness(role),pending=deferred();h.state.handler=(_,__,data)=>data?.action==='register'?pending.promise:undefined;
     const operation=h.enable();await flush();await h.advance(15000);assert.equal(await operation,false);
-    assert.equal(h.button.disabled,false);assert.equal(h.button.attributes.get('aria-pressed'),'false');
-    pending.resolve(response({ok:true}));await flush();assert.equal(h.button.attributes.get('aria-pressed'),'false');
+    assert.equal(h.button.disabled,false);assert.equal(h.registered(),'false');
+    pending.resolve(response({ok:true}));await flush();assert.equal(h.registered(),'false');
     assert.doesNotMatch(h.message(),/تم تسجيل هذا الجهاز/);
   });
   test(role+' automatic sync reuses only an existing subscription and never creates or asks permission',async()=>{
@@ -152,5 +167,5 @@ test('captain existing account notification entry invokes the bounded activation
 
 test('revoked notification permission cannot retain a false enabled state',async()=>{
   const h=harness('rider');assert.equal(await h.enable(),true);h.c.Notification.permission='denied';h.state.permissionHandler=async()=> 'denied';
-  assert.equal(await h.enable(),false);assert.equal(h.button.attributes.get('aria-pressed'),'false');assert.match(h.message(),/لم يُسمح/);
+  assert.equal(await h.enable(),false);assert.equal(h.registered(),'false');assert.match(h.message(),/لم يُسمح/);
 });

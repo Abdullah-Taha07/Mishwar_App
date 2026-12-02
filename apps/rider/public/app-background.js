@@ -1,22 +1,30 @@
 (()=>{
   const role='rider',timeoutMs=15000,context=window.MishwarAccountContext;
-  const header=document.querySelector('.header-actions')||document.querySelector('header.topbar')||document.querySelector('.driver-shell header');
-  if(!header)return;
   const button=document.createElement('button');
-  button.id='background-notifications-button';button.type='button';button.className='background-notifications-button';
-  button.textContent='تفعيل الإشعارات';button.title='تفعيل إشعارات الخلفية';button.setAttribute('aria-label','تفعيل إشعارات الخلفية');button.setAttribute('aria-pressed','false');
-  button.style.cssText='font:inherit;font-size:16px;border:1px solid #cce5ec;border-radius:50%;background:#f0fafc;color:#26788b;padding:0;cursor:pointer;width:32px;height:32px;min-width:32px;min-height:32px;flex-shrink:0;display:grid;place-items:center';
-  if(role==='rider')button.style.marginInlineEnd='4px';
-  // Captain account already exposes its notification settings entry on small screens.
-  if(role==='rider')header.insertBefore(button,header.querySelector('#notifications-button'));
-  else if(!document.querySelector('.driver-shell'))header.append(button);
-  let configured=false,epoch=0,active=null;
+  button.id='rider-background-settings';button.type='button';button.className='secondary';
+  button.setAttribute('aria-describedby','rider-background-status');
+  let configured=false,epoch=0,active=null,statusNode=null;
   function label(){
-    button.textContent='+';
-    button.hidden=configured; // Successful activation belongs in settings, not a big permanent header pill.
-    button.title=configured?'إعدادات إشعارات الخلفية':'تفعيل إشعارات الخلفية';
-    button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(configured));
+    const permitted=supported()?Notification.permission:'unsupported';
+    const registered=configured&&permitted==='granted';
+    const view=registered
+      ? ['هذا الجهاز مسجل لإشعارات الرحلة. وصولها يعتمد على إعدادات النظام والاتصال.','عرض تفاصيل الربط']
+      : permitted==='granted'
+        ? ['إذن المتصفح مسموح، لكن تسجيل هذا الجهاز للإشعارات غير مؤكد.','إكمال ربط الجهاز']
+        : permitted==='denied'
+          ? ['إشعارات الجهاز محظورة في إعدادات المتصفح.','طريقة تغيير الإذن']
+          : permitted==='unsupported'
+            ? ['إشعارات الجهاز غير متاحة في هذا المتصفح.','عرض الأجهزة المدعومة']
+            : ['لم تمنح المتصفح إذن إشعارات الجهاز بعد.','تفعيل إشعارات الجهاز'];
+    if(statusNode)statusNode.textContent=view[0];
+    button.textContent=view[1];button.setAttribute('data-registered',String(registered));
   }
+  window.mountMishwarBackgroundSettings=container=>{
+    if(!container)return;
+    statusNode=document.createElement('p');
+    statusNode.id='rider-background-status';statusNode.className='feature-intro';statusNode.setAttribute('role','status');
+    container.append(statusNode,button);label();
+  };
   function explain(message){
     const dialog=document.createElement('dialog');dialog.className='background-notifications-dialog';
     dialog.style.cssText='font:inherit;max-width:420px;width:calc(100% - 36px);border:0;border-radius:18px;padding:24px;color:#083344;line-height:1.9';
@@ -69,7 +77,12 @@
       if(showMessage)explain('سجّل الدخول وفعّل حسابك أولًا لتفعيل الإشعارات.');
       return Promise.resolve(false);
     }
-    if(configured&&Notification.permission!=='granted'){configured=false;label()}
+    if(configured&&Notification.permission!=='granted')configured=false;
+    label();
+    if(Notification.permission==='denied'){
+      if(showMessage)explain('لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات الموقع في المتصفح.');
+      return Promise.resolve(false);
+    }
     if(configured){
       if(showMessage)explain('الجهاز مسجل لاستقبال إشعارات الرحلة والطلبات. التسليم يعتمد على اتصال الجهاز وأذونات النظام وتوفير الطاقة؛ لا يعني ذلك تتبع الموقع باستمرار.');
       return Promise.resolve(true);
@@ -107,7 +120,7 @@
         return false;
       }finally{
         clearTimeout(op.timer);
-        if(active===op){active=null;button.disabled=false;button.removeAttribute('aria-busy')}
+        if(active===op){active=null;button.disabled=false;button.removeAttribute('aria-busy');label()}
       }
     })();
     return op.promise;
@@ -127,5 +140,5 @@
   window.addEventListener('pagehide',reset);
   for(const event of ['pageshow','online'])window.addEventListener(event,()=>{window.refreshMishwarTrip?.();window.refresh?.();void syncExisting()});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.refreshMishwarTrip?.();window.refresh?.()}});
-  void syncExisting();
+  label();void syncExisting();
 })();

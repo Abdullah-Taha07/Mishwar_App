@@ -20,12 +20,15 @@ function stopNotificationView(){
 }
 window.addEventListener('mishwar-trip-updated',e=>{const t=e.detail,id=t.id+':'+t.status+':'+t.payment_status;if(seen.has(id))return;seen.add(id);const title=({matching:'تم إرسال طلبك',arriving:'الكابتن في الطريق',arrived:'وصل الكابتن',riding:'بدأت الرحلة',completed:'انتهت الرحلة',cancelled:'تم إلغاء الرحلة'})[t.status];if(!title)return;rows.unshift({id,title,body:t.status==='completed'&&['paid','cash_collected'].includes(t.payment_status)?'تم الدفع بنجاح. شكرًا لاستخدامك مشوار.':'افتح تفاصيل الرحلة لمتابعة مشوارك.'});rows=rows.slice(0,30);unreadIds.add(id);storeRows();updateBadge()});
 window.addEventListener('mishwar-account-reset',()=>{stopNotificationView();rows=[];seen.clear();unreadIds.clear();storeRows();updateBadge()});
+const pushSettings='<details class="notifications-device card"><summary>إشعارات الجهاز</summary><div data-rider-notification-settings></div></details>';
+const mountPushSettings=()=>window.mountMishwarBackgroundSettings?.($('#modal-content')?.querySelector('[data-rider-notification-settings]'));
 if(bell)bell.onclick=async()=>{
  stopNotificationView();
  const context=window.MishwarAccountContext,ticket=context.capture();
- if(context.snapshot().status!=='ready'||!context.snapshot().verified){sectionModal('الإشعارات','<p class="feature-intro">سجّل حسابك وفعّل رقمك لتتابع إشعارات رحلاتك.</p>');return}
+ if(context.snapshot().status!=='ready'||!context.snapshot().verified){sectionModal('الإشعارات','<p class="feature-intro">سجّل حسابك وفعّل رقمك لتتابع إشعارات رحلاتك.</p>'+pushSettings);mountPushSettings();return}
  const sequence=++notificationSequence,read=context.readController(),modal=$('#modal');
- sectionModal('الإشعارات','<div data-notifications-view="'+sequence+'"><p class="feature-intro">جارٍ تحميل إشعاراتك…</p></div>');
+ sectionModal('الإشعارات',pushSettings+'<div data-notifications-view="'+sequence+'"><p class="feature-intro">جارٍ تحميل إشعاراتك…</p></div>');
+ mountPushSettings();
  const marker=$('#modal-content').querySelector('[data-notifications-view="'+sequence+'"]');
  const view={modal,marker,read,frame:0,ackRead:null,inFlight:false,acked:new Set()};
  notificationView=view;
