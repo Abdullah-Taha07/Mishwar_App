@@ -3,7 +3,7 @@
   let view=null;
   const isOwnerReady=()=>{const state=context.snapshot();return state.status==='ready'&&state.authenticated&&state.verified};
   const nowLocale=()=>window.MishwarLang?.get?.()==='en'?'en-GB':'ar-SA';
-  function show(){
+  function show(preferredKind){
     if(!isOwnerReady()){toast('سجّل الدخول وفعّل رقمك قبل تعديل بيانات الدخول.');window.showRiderLogin?.();return}
     sectionModal('إعدادات الحساب','<section class="account-form" data-rider-security-view></section>');
     const root=document.querySelector('[data-rider-security-view]'),modal=document.querySelector('#modal');
@@ -45,6 +45,10 @@
         confirm.value='';confirm.required=!phone;confirm.disabled=phone;root.querySelector('[data-confirm-label]').hidden=phone;
         root.querySelector('[data-new-value-label]').textContent=phone?'رقم الجوال الجديد':'كلمة المرور الجديدة';
       };
+      if(preferredKind==='phone'){
+        fields.elements.kind.value='phone';
+        fields.elements.kind.onchange();
+      }
       fields.onsubmit=event=>{
         event.preventDefault();if(currentView.busy||!current())return;
         const kind=fields.elements.kind.value;

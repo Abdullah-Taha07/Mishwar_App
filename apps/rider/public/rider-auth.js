@@ -10,7 +10,7 @@ async function api(action,body,options={}){
   try{response=await fetch('/api/auth/'+action,{credentials:'same-origin',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),...options,signal:controller.signal})}
   catch(error){if(timedOut)throw Error('انتهت مهلة الاتصال بالخادم. تحقق من الشبكة وأعد المحاولة.');if(error?.name==='AbortError')throw error;throw Error('تعذر الاتصال بخادم مشوار. حاول مجددًا.')}
   let data;try{data=await response.json()}catch{if(timedOut)throw Error('انتهت مهلة الاتصال بالخادم. أعد المحاولة.');throw Error('تعذر قراءة رد الخادم. تأكد من اتصال تطبيق الراكب بخادم مشوار.')}
-  if(!response.ok)throw Error(data.error||'تعذر تسجيل الحساب');
+  if(!response.ok)throw Object.assign(Error(data.error||'تعذر تسجيل الحساب'),{status:response.status});
   return data;
  }finally{clearTimeout(timeout);external?.removeEventListener('abort',onExternalAbort)}
 }
@@ -73,6 +73,29 @@ if(!verified){const status=$('#rider-otp-status');$('#rider-send-otp').onclick=a
 
 function emailRecovery(){sectionModal('استعادة كلمة المرور بالبريد',`<section class="rider-auth-card premium-account"><h3>استعادة الحساب</h3><p>سنرسل رابطًا صالحًا لمدة 15 دقيقة إلى بريدك المسجل.</p><form id="email-reset-request" class="account-form"><label>البريد الإلكتروني<input name="email" type="email" required autocomplete="email"></label><p id="email-reset-status" role="status"></p><button class="primary" type="submit">إرسال رابط الاستعادة</button></form></section>`);$('#email-reset-request').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;try{const r=await api('email-request-reset',{email:e.target.email.value});$('#email-reset-status').textContent=r.message||'راجع بريدك الإلكتروني'}catch(err){$('#email-reset-status').textContent=err.message}finally{button.disabled=false}}}
 async function handleEmailLink(){const hash=location.hash;const match=hash.match(/^#email-(verify|reset)=([a-f0-9]{64})$/);if(!match)return;history.replaceState(null,'',location.pathname+location.search);const [,purpose,token]=match;if(purpose==='verify'){try{const r=await api('email-confirm',{token});toast(r.message||'تم توثيق البريد')}catch(e){toast(e.message)}return}sectionModal('تعيين كلمة مرور جديدة',`<section class="rider-auth-card premium-account"><form id="email-new-password" class="account-form"><h3>كلمة مرور جديدة</h3><label>كلمة المرور<input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label>تأكيد كلمة المرور<input type="password" name="confirm" required minlength="8" maxlength="128" autocomplete="new-password"></label><p id="email-password-status" role="alert"></p><button class="primary" type="submit">حفظ كلمة المرور</button></form></section>`);$('#email-new-password').onsubmit=async e=>{e.preventDefault();const form=e.target;if(form.password.value!==form.confirm.value){$('#email-password-status').textContent='كلمتا المرور غير متطابقتين';return}const button=form.querySelector('button');button.disabled=true;try{const r=await api('email-reset-password',{token,password:form.password.value});$('#modal').close();toast(r.message||'تم التغيير');login()}catch(err){$('#email-password-status').textContent=err.message;button.disabled=false}}}
+function readDisplayName(){
+ const state=accountContext.snapshot();
+ if(state.status!=='ready'||!state.authenticated||!state.verified||account?.accountKey!==state.accountKey||typeof account?.profile?.name!=='string')return null;
+ return {name:account.profile.name,ticket:accountContext.capture()};
+}
+async function saveDisplayName(previousName,name,ticket){
+ const owner=readDisplayName();
+ if(!owner||!accountContext.isCurrent(ticket)||owner.name!==previousName)throw accountContext.stale();
+ if(authMutation)throw Error('انتظر اكتمال عملية الحساب الحالية.');
+ authMutation=true;
+ try{
+  // This action is fail-closed on older workers: never fall back to the full profile write.
+  const result=await api('profile-name',{previousName,name,expectedAccountKey:ticket.accountKey});
+  if(!accountContext.isCurrent(ticket))throw accountContext.stale();
+  if(result?.ok!==true||result.accountKey!==ticket.accountKey||result.name!==name)throw Error('لم يتأكد حفظ الاسم. راجع ملفك.');
+  // Discard any in-flight session read that started before this confirmed write.
+  accountContext.beginAuthRead();
+  account={...account,profile:{...account.profile,name}};
+  profile={...profile,name};updateIdentity?.();
+  return result.name;
+ }finally{authMutation=false}
+}
+window.MishwarRiderDisplayName=Object.freeze({read:readDisplayName,save:saveDisplayName});
 window.refreshMishwarRiderAccount=sync;window.showRiderLogin=()=>{if(account?.authenticated&&accountContext.snapshot().status==='ready')showAccount();else login()};window.addEventListener('mishwar-account-invalidated',()=>sync());sync();handleEmailLink();
 let riderSessionCheck=false;
 setInterval(async()=>{if(document.hidden||riderSessionCheck||!account?.authenticated||account.phoneVerified!==false)return;riderSessionCheck=true;const before=account.phoneVerified;try{await sync();if(before===false&&account?.phoneVerified===true){if(document.querySelector('#rider-otp-form'))showAccount();window.dispatchEvent(new Event('mishwar-auth-changed'));}}finally{riderSessionCheck=false}},6500);

@@ -17,3 +17,10 @@
 .trip-draft-reset{margin-block-start:8px}
 @media(max-height:540px){.trip-draft-dialog{max-height:calc(var(--visible-height,100dvh) - 14px)}}
 html[data-theme="dark"] .trip-draft-entry{background:#173b47;color:#ddf8fb;border-color:#3c6875}
+
+#mishwar-trip-draft [hidden]{display:none!important}
+[data-account-assistant]{margin-block:10px;padding:10px;border:1px solid var(--line,#cee3e8);border-radius:12px}
+[data-account-assistant-status]{margin:0 0 6px;font-size:14px;font-weight:700}
+.trip-account-draft{grid-template-columns:repeat(2,minmax(0,1fr))}
+.trip-account-actions{display:flex;gap:6px;flex-wrap:wrap}
+.trip-account-actions>.primary,.trip-account-actions>.secondary{margin:2px 0}
