@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": true },
+  "git": { "deploymentEnabled": { "dot/mishwar-release-20261203-7fa7099": false } },
   "version": 2,
   "buildCommand": "npm run build",
   "outputDirectory": "dist/public",
