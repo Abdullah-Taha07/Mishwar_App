@@ -73,7 +73,7 @@ test('RIDER-002/003: register -> private cookie session -> login rotates token -
   assert.equal(before.json.authenticated,true);
   assert.equal(before.json.phoneVerified,false);
   assert.ok(before.json.accountKey);
-  assert.equal(before.json.profile.name,REGISTER.name);
+  assert.equal(before.json.profile,null,'pending verification must not disclose private fields');
   const wrong=await f.call('password-login',{phone:REGISTER.phone,password:'definitely-wrong'});
   assert.equal(wrong.response.status,400);
   assert.equal(wrong.token,null);
@@ -82,7 +82,16 @@ test('RIDER-002/003: register -> private cookie session -> login rotates token -
   assert.equal(login.response.status,200,JSON.stringify(login.json));
   assert.ok(login.token&&login.token!==first,'login must rotate the session');
   assert.equal((await f.call('session',{},first)).json.authenticated,false,'old session must be revoked');
-  assert.equal((await f.call('session',{},login.token)).json.authenticated,true);
+  const pending=(await f.call('session',{},login.token)).json;
+  assert.equal(pending.authenticated,true);assert.equal(pending.phoneVerified,false);
+  assert.equal(pending.profile,null);
+  // Model completed phone ownership in local SQLite only; this test sends no OTP.
+  const proved=f.db.db.prepare("UPDATE public_accounts SET phone_verified_at=? WHERE role='rider' AND email=?").run(new Date().toISOString(),REGISTER.email);
+  assert.equal(proved.changes,1);
+  const verified=(await f.call('session',{},login.token)).json;
+  assert.equal(verified.authenticated,true);assert.equal(verified.phoneVerified,true);
+  assert.equal(verified.accountKey,before.json.accountKey);
+  assert.equal(verified.profile.name,REGISTER.name);
   const logout=await f.call('logout',{},login.token);
   assert.equal(logout.response.status,200,JSON.stringify(logout.json));
   assert.equal(logout.json.ok,true);
