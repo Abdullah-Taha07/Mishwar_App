@@ -37,7 +37,7 @@ function fixture(t) {
   };
 }
 
-test('captain Vercel and Worker exclude private artifacts without removing source or APK downloads', async t => {
+test('captain Vercel and Worker exclude private files and unapproved APKs without removing source', async t => {
   const f = fixture(t);
   const privateFiles = [
     'captain-auth.js.backup', 'private.bak.js', 'private.backup-esbuild.js',
@@ -50,6 +50,11 @@ test('captain Vercel and Worker exclude private artifacts without removing sourc
     mkdirSync(dirname(join(f.root, 'public', file)), {recursive: true});
     writeFileSync(join(f.root, 'public', file), 'private local fixture: must never publish');
   }
+  const archivedApk = 'downloads/mishwar-captain.apk';
+  const unapprovedApk = 'downloads/mishwar-debug-case.APK';
+  const archiveBefore = readFileSync(join(f.root, 'public', archivedApk));
+  const debugBefore = Buffer.from('local test package; never distribute');
+  writeFileSync(join(f.root, 'public', unapprovedApk), debugBefore);
   f.build();
   const vercel = JSON.parse(f.read('vercel.json'));
   assert.equal(vercel.outputDirectory, 'dist/public');
@@ -73,13 +78,14 @@ test('captain Vercel and Worker exclude private artifacts without removing sourc
   assert.equal(await (await get('/launch')).text(), f.read('dist/public/index.html'));
   assert.equal((await get('/dashboard')).status, 302, 'captain dashboard still requires a verified session');
   assert.equal((await get('/dashboard')).headers.get('location'), 'https://captain.test/launch?login=1#login');
-  const apk = 'downloads/mishwar-captain.apk';
-  assert.deepEqual(readFileSync(join(f.root, 'dist/public', apk)), readFileSync(join(f.root, 'public', apk)));
-  const download = await get('/' + apk);
-  assert.equal(download.status, 200);
-  assert.equal(download.headers.get('content-type'), 'application/vnd.android.package-archive');
-  assert.match(download.headers.get('content-disposition'), /attachment/);
-  assert.deepEqual(Buffer.from(await download.arrayBuffer()), readFileSync(join(f.root, 'public', apk)));
+  assert.deepEqual(readFileSync(join(f.root, 'public', archivedApk)), archiveBefore);
+  assert.deepEqual(readFileSync(join(f.root, 'public', unapprovedApk)), debugBefore);
+  for (const apk of [archivedApk, unapprovedApk]) {
+    assert.equal(existsSync(join(f.root, 'dist/public', apk)), false, apk + ' is not a Vercel static artifact');
+    const missing = await get('/' + apk);
+    assert.equal(missing.status, 404, apk + ' is not a Worker asset');
+    assert.equal(missing.headers.has('content-disposition'), false);
+  }
   const sw = await get('/sw.js');
   assert.equal(sw.headers.get('cache-control'), 'no-store');
   assert.equal(sw.headers.get('service-worker-allowed'), '/');
@@ -95,6 +101,8 @@ test('captain versions stay deterministic while published source and SW template
   assert.equal(f.read('dist/public/sw.js'), sw);
   writeFileSync(join(f.root, 'public/captain-auth.js.backup'), 'changed private source');
   assert.equal(f.build(), first, 'private files are not version inputs');
+  writeFileSync(join(f.root, 'public/downloads/mishwar-captain.apk'), 'changed archived test package');
+  assert.equal(f.build(), first, 'an unapproved APK does not change the deployable web build');
   const style = f.read('public/driver.css');
   writeFileSync(join(f.root, 'public/driver.css'), style.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
   assert.equal(f.build(), first, 'checkout line endings do not change the version');

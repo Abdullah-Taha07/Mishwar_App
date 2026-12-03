@@ -28,7 +28,9 @@ function files(directory, prefix = '') {
   }
   return result;
 }
-const sourceFiles = files('public').filter(file => !generated.has(file));
+// Web deploys must never make archived/debug packages downloadable by direct URL.
+// Signed Android distribution is a separate explicit packaging workflow.
+const sourceFiles = files('public').filter(file => !generated.has(file) && extname(file).toLowerCase() !== '.apk');
 const hash = createHash('sha256');
 function fingerprint(name) {
   const bytes = readFileSync(join(root, name));
@@ -61,7 +63,7 @@ for (const file of [...sourceFiles, 'sw.js', 'version.json']) {
   const destination = join(output, 'public', file);
   mkdirSync(resolve(destination, '..'), {recursive: true});
   writeFileSync(destination, bytes);
-  // Unlike the rider bundle, captain downloads were served by both targets.
+  // Retain a second guard at the Worker boundary, independent of static filtering.
   if (!file.startsWith('downloads/') && extname(file).toLowerCase() !== '.apk') assets['/' + file] = {type: types[extname(file).toLowerCase()], data: bytes.toString('base64')};
 }
 writeFileSync(join(output, '.openai/hosting.json'), readFileSync(join(root, '.openai/hosting.json')));

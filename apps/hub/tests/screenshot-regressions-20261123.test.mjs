@@ -28,10 +28,12 @@ test('history does not leak database errors into the app UI and offers retry',()
 });
 test('Android installation does not offer the untrusted legacy APK',()=>{
  const html=source('../public/install.html');
- assert.match(html,/أندرويد — تثبيت تطبيق الويب/);
+ assert.match(html,/تثبيت مشوار على Android/);
  assert.match(html,/Chrome/);
- assert.match(html,/نسخة APK الأصلية غير متاحة حاليًا/);
- assert.doesNotMatch(html,/نسخة APK الجديدة قيد البناء/);
+ assert.match(html,/نسخة APK القديمة غير صالحة للتوزيع/);
+ assert.match(html,/APK موقّع ومختبر على أجهزة حقيقية/);
+ assert.match(html,/data-apk-url=""/);
+ assert.doesNotMatch(html,/(?:href|data-apk-url)\s*=\s*["'][^"']*\.apk(?:[?"'#]|$)/i);
 });
 test('destination schema exists in migration and cannot be substituted with a new table',()=>{
  const migration=source('../drizzle/0025_destination_requests.sql');
