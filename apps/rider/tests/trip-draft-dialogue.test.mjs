@@ -65,6 +65,7 @@ test('home entry drives the actual dialog form, visible draft updates, navigatio
   assert.match(app,/data-open-trip-draft/);
   assert.ok(html.indexOf('trip-draft-dialogue.js')<html.indexOf('trip-draft-entry.js'));
   const box=sandbox(), handlers=new Map(), navigation=[];
+  box.Event=Event;
   let panel=null,modalTitle='';
   const focus=()=>{};
   function createPanel(){
@@ -72,7 +73,8 @@ test('home entry drives the actual dialog form, visible draft updates, navigatio
     const input={focus,value:''};
     const form={querySelector:()=>input,addEventListener(_,fn){this.submit=fn}};
     return {open:false,fields,input,form,setAttribute(){},remove(){},
-      addEventListener(_,fn){this.onclose=fn},
+      addEventListener(key,fn){if(key==='close')this.onclose=fn;},
+      dispatchEvent(){},
       close(){this.open=false;this.onclose({currentTarget:this})},
       showModal(){this.open=true;modalTitle=this.innerHTML},
       querySelector(selector){
@@ -95,7 +97,7 @@ test('home entry drives the actual dialog form, visible draft updates, navigatio
   const turn=value=>{panel.input.value=value;panel.form.submit({preventDefault(){}})};
   const field=name=>panel.querySelector('[data-draft-value="'+name+'"]').textContent;
   hit();
-  assert.match(modalTitle,/تجربة حوار نصية/);
+  assert.match(modalTitle,/العربية محليًا/);
   turn('المطار بكرة الساعة ٧');assert.equal(field('time'),'7:00');
   assert.match(panel.querySelector('[data-draft-status]').textContent,/صباحًا أم مساءً/);
   turn('الصبح');turn('خليها ٨');assert.equal(field('time'),'8:00 صباحًا');
@@ -105,4 +107,91 @@ test('home entry drives the actual dialog form, visible draft updates, navigatio
   hit();assert.equal(field('time'),'8:00 صباحًا','reopening retains the same local draft');
   handlers.get('mishwar-account-reset')();assert.equal(panel.open,false);
   hit();assert.equal(field('destination'),'غير محدد');
+});
+
+function voiceHarness({support='available',localVoice=true}={}){
+  const box=sandbox(), handlers=new Map(), speech=[], requests=[];
+  const input={value:'',focus(){}};
+  const form={querySelector:()=>input,addEventListener(_,fn){this.submit=fn}};
+  const fields=new Map(), events=new Map();
+  let active=null, stops=0, enquiries=0;
+  class Recognition{
+    get processLocally(){return this.local;}
+    set processLocally(value){this.local=value;}
+    static available(request){requests.push(request);enquiries++;return Promise.resolve(support);}
+    start(){active=this;}
+    abort(){stops++;}
+  }
+  const field=selector=>{
+    if(selector==='input')return input;
+    if(selector==='[data-draft-turn]')return form;
+    if(!fields.has(selector))fields.set(selector,{});
+    return fields.get(selector);
+  };
+  const panel={open:false,setAttribute(){},remove(){},showModal(){this.open=true;},
+    querySelector:field,addEventListener:(key,fn)=>events.set(key,fn),
+    dispatchEvent:event=>events.get(event.type)?.(event),
+    close(){this.open=false;events.get('close')({currentTarget:this});}};
+  Object.assign(box,{Event,SpeechRecognition:Recognition,
+    SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
+    speechSynthesis:{
+      getVoices:()=>[{lang:'ar-SA',localService:false},{lang:'en',localService:true},
+        ...(localVoice?[{lang:'ar-EG',localService:true},{lang:'ar-SA',localService:true}]:[])],
+      speak:reply=>speech.push(reply),cancel:()=>stops++,
+    },
+    document:{body:{append(){}},createElement:()=>panel,addEventListener:(k,v)=>handlers.set(k,v)},
+    addEventListener:(k,v)=>handlers.set(k,v),
+    fetch(){throw Error('Voice draft opened the network');}});
+  box.window=box;
+  vm.runInContext(read('trip-draft-entry.js'),box);
+  handlers.get('click')({target:{closest:()=>({})}});
+  return {input,field,speech,requests,handlers,active:()=>active,stops:()=>stops,enquiries:()=>enquiries,
+    mic:(trusted=true)=>field('[data-draft-mic]').onclick({isTrusted:trusted}),
+    listen:()=>field('[data-draft-listen]').onclick({isTrusted:true}),
+    turn:()=>form.submit({preventDefault(){}}),
+    result(text,isFinal=true){active.onresult({resultIndex:0,results:[{0:{transcript:text},isFinal}]});},
+  };
+}
+
+test('local Arabic dictation only stages final text; the rider must submit each turn',async()=>{
+  const f=voiceHarness();
+  await f.mic(false);assert.equal(f.enquiries(),0);
+  await f.mic();assert.equal(f.requests[0].processLocally,true);
+  assert.equal(f.requests[0].langs[0],'ar-SA');
+  assert.equal(f.active().processLocally,true);
+  assert.equal(f.active().interimResults,false);
+  f.result('المطار',false);assert.equal(f.input.value,'');
+  f.result('المطار بكرة الساعة سبعة');
+  assert.equal(f.field('[data-draft-value="destination"]').textContent,'غير محدد');
+  f.turn();
+  assert.equal(f.field('[data-draft-value="destination"]').textContent,'المطار');
+  assert.match(f.field('[data-draft-status]').textContent,/صباحًا أم مساءً/);
+  f.listen();
+  assert.equal(f.speech[0].voice.lang,'ar-SA');assert.equal(f.speech[0].voice.localService,true);
+  assert.match(f.speech[0].text,/صباحًا أم مساءً/);
+  await f.mic();f.result('بالليل');f.turn();
+  await f.mic();f.result('خليها ثمانية');f.turn();
+  assert.equal(f.field('[data-draft-value="time"]').textContent,'8:00 مساءً');
+});
+
+test('missing local languages never start remote recognition or send speech to a remote voice',async()=>{
+  const f=voiceHarness({support:'downloadable',localVoice:false});
+  await f.mic();assert.equal(f.active(),null);
+  assert.match(f.field('[data-voice-status]').textContent,/الكتابة/);
+  f.listen();assert.equal(f.speech.length,0);
+  f.input.value='المطار بكرة الساعة ٧';f.turn();
+  assert.equal(f.field('[data-draft-value="time"]').textContent,'7:00');
+});
+
+test('typing during capture, rejected permission and account reset do not submit or resurrect captured text',async()=>{
+  const f=voiceHarness();
+  await f.mic();f.input.value='يدوي';f.result('المطار');
+  assert.equal(f.input.value,'يدوي');f.active().onerror({error:'not-allowed'});
+  assert.match(f.field('[data-voice-status]').textContent,/تعذّر/);
+  f.active().onend();
+  f.input.value='';await f.mic();
+  f.handlers.get('mishwar-account-reset')();
+  f.result('المطار بكرة');
+  assert.equal(f.input.value,'');
+  assert.ok(f.stops()>0);
 });

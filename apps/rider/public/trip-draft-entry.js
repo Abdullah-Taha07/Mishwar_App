@@ -1,4 +1,4 @@
-/* The same text contract can be driven by a future verified on-device adapter. */
+/* Explicit on-device Arabic input and output for the local draft. */
 (() => {
   'use strict';
   const interaction=globalThis.MishwarTripDraftDialogue.create();
@@ -11,32 +11,115 @@
     const review=dialog.querySelector('[data-draft-review]');
     review.hidden=state?.readyForReview!==true;
   }
+  function bindVoice(panel, input){
+    const status=panel.querySelector('[data-voice-status]');
+    const mic=panel.querySelector('[data-draft-mic]');
+    const listen=panel.querySelector('[data-draft-listen]');
+    const synth=window.speechSynthesis;
+    const Recognition=window.SpeechRecognition;
+    const unavailable='الصوت العربي المحلي غير متاح هنا. تقدر تكمل بالكتابة.';
+    const failed='تعذّر تشغيل الصوت المحلي. تقدر تكمل بالكتابة.';
+    let recognition=null, utterance=null, epoch=0;
+    function stop(){
+      epoch++;
+      if(recognition){const active=recognition;recognition=null;active.abort();}
+      if(utterance){utterance=null;synth.cancel();}
+      mic.disabled=false;
+      status.textContent='';
+    }
+    mic.onclick=async event=>{
+      if(!event.isTrusted||!panel.open)return;
+      stop();
+      const attempt=epoch, initialInput=input.value;
+      mic.disabled=true;
+      status.textContent='جارٍ التحقق من دعم العربية على جهازك…';
+      try{
+        if(!Recognition||typeof Recognition.available!=='function'||
+            !('processLocally' in Recognition.prototype)){
+          status.textContent=unavailable;return;
+        }
+        const lang='ar-SA';
+        const support=await Recognition.available({langs:[lang],processLocally:true});
+        if(attempt!==epoch||!panel.open)return;
+        if(support!=='available'){status.textContent=unavailable;return;}
+        const active=new Recognition();
+        recognition=active;
+        active.processLocally=true;
+        if(active.processLocally!==true)throw Error('Local recognition required');
+        active.lang=lang;active.continuous=false;active.interimResults=false;
+        const current=()=>attempt===epoch&&panel.open&&recognition===active;
+        active.onresult=event=>{
+          if(!current())return;
+          const result=event.results?.[event.resultIndex];
+          const transcript=result?.[0]?.transcript?.trim();
+          if(!result?.isFinal||!transcript)return;
+          if(input.value!==initialInput||initialInput.trim()){
+            status.textContent='احتفظت بالنص المكتوب. امسحه أولًا إذا تبي تُملي نصًا جديدًا.';return;
+          }
+          if(transcript.length>240){status.textContent='جرّب عبارة أقصر أو أكمل بالكتابة.';return;}
+          input.value=transcript;
+          status.textContent='راجع النص ثم اضغط إرسال للمساعد.';
+        };
+        active.onerror=()=>{if(current())status.textContent=failed;};
+        active.onend=()=>{
+          if(!current())return;
+          recognition=null;mic.disabled=false;
+          if(status.textContent==='أسمعك الآن…')status.textContent='لم ألتقط عبارة. جرّب مرة ثانية أو اكتبها.';
+        };
+        status.textContent='أسمعك الآن…';active.start();
+      }catch{
+        if(attempt===epoch&&panel.open){recognition=null;status.textContent=failed;}
+      }finally{
+        if(attempt===epoch&&!recognition)mic.disabled=false;
+      }
+    };
+    listen.onclick=event=>{
+      if(!event.isTrusted||!panel.open)return;
+      stop();
+      try{
+        const voices=(synth?.getVoices()||[]).filter(voice=>voice.localService===true&&/^ar(?:-|$)/i.test(voice.lang));
+        const voice=voices.find(voice=>voice.lang.toLowerCase()==='ar-sa')||voices[0];
+        const message=panel.querySelector('[data-draft-status]').textContent;
+        if(!voice||!window.SpeechSynthesisUtterance||!message){status.textContent=unavailable;return;}
+        const reply=new window.SpeechSynthesisUtterance(message);
+        reply.voice=voice;reply.lang=voice.lang;
+        utterance=reply;
+        reply.onend=()=>{if(utterance===reply){utterance=null;status.textContent='';}};
+        reply.onerror=()=>{if(utterance===reply){utterance=null;status.textContent=failed;}};
+        status.textContent='تشغيل الرد…';synth.speak(reply);
+      }catch{utterance=null;status.textContent=failed;}
+    };
+    return stop;
+  }
   function open(trigger){
     if(dialog?.open)return;
     opener=trigger;
     dialog=document.createElement('dialog');
     dialog.className='trip-draft-dialog';dialog.id='mishwar-trip-draft';
     dialog.setAttribute('dir','rtl');dialog.setAttribute('aria-labelledby','trip-draft-title');
-    dialog.innerHTML='<div class="trip-draft-heading"><h2 id="trip-draft-title">مساعد المشوار</h2><button type="button" class="secondary" data-draft-close>إغلاق</button></div><p class="feature-intro">تجربة حوار نصية بالعربية. لا تسجيل صوتي، ولا حجز تلقائي.</p><dl class="trip-draft-values"><div><dt>الوجهة</dt><dd data-draft-value="destination"></dd></div><div><dt>اليوم</dt><dd data-draft-value="day"></dd></div><div><dt>الوقت</dt><dd data-draft-value="time"></dd></div></dl><p data-draft-status role="status"></p><section data-account-assistant hidden aria-label="مساعد الحساب"></section><form data-draft-turn><label for="trip-draft-input">اكتب طلبك أو إجابتك</label><input id="trip-draft-input" name="turn" maxlength="240" required placeholder="المطار بكرة الساعة ٧"><button class="primary" type="submit">إرسال للمساعد</button></form><p data-draft-review hidden>راجع المسودة هنا. لإرسال طلب فعلي استخدم شاشة الحجز وأكّده بنفسك.</p><button class="secondary trip-draft-reset" type="button" data-draft-clear>مسح المسودة</button>';
+    dialog.innerHTML='<div class="trip-draft-heading"><h2 id="trip-draft-title">مساعد المشوار</h2><button type="button" class="secondary" data-draft-close>إغلاق</button></div><p class="feature-intro">اكتب أو استخدم صوت جهازك إذا كان يدعم العربية محليًا. لا حجز تلقائي.</p><dl class="trip-draft-values"><div><dt>الوجهة</dt><dd data-draft-value="destination"></dd></div><div><dt>اليوم</dt><dd data-draft-value="day"></dd></div><div><dt>الوقت</dt><dd data-draft-value="time"></dd></div></dl><p data-draft-status role="status"></p><section data-account-assistant hidden aria-label="مساعد الحساب"></section><form data-draft-turn><label for="trip-draft-input">اكتب طلبك أو إجابتك</label><input id="trip-draft-input" name="turn" maxlength="240" required placeholder="المطار بكرة الساعة ٧"><button class="primary" type="submit">إرسال للمساعد</button></form><div class="trip-account-actions"><button class="secondary" type="button" data-draft-mic>تكلّم</button><button class="secondary" type="button" data-draft-listen>اسمع الرد</button></div><p data-voice-status role="status"></p><p data-draft-review hidden>راجع المسودة هنا. لإرسال طلب فعلي استخدم شاشة الحجز وأكّده بنفسك.</p><button class="secondary trip-draft-reset" type="button" data-draft-clear>مسح المسودة</button>';
     document.body.append(dialog);
     const accountAssistant=window.MishwarRiderAccountAssistant?.mount(dialog.querySelector('[data-account-assistant]'),{
       input:dialog.querySelector('input'),
       openPhone(){opener=null;dialog.close();window.showRiderAccountSettings('phone');},
     });
+    const stopVoice=bindVoice(dialog,dialog.querySelector('input'));
     dialog.addEventListener('close',event=>{
+      stopVoice();
       accountAssistant?.clear();
       event.currentTarget.remove();
       if(dialog!==event.currentTarget)return;
       const previous=opener;opener=null;dialog=null;
       if(previous?.isConnected)previous.focus({preventScroll:true});
     },{once:true});
-    dialog.querySelector('[data-draft-close]').onclick=()=>dialog.close();
+    dialog.querySelector('[data-draft-close]').onclick=()=>{stopVoice();dialog.close();};
     dialog.querySelector('[data-draft-clear]').onclick=()=>{
-      interaction.clear();draw(null,'مُسحت المسودة المحلية.');dialog.querySelector('input').focus();
+      stopVoice();interaction.clear();draw(null,'مُسحت المسودة المحلية.');dialog.querySelector('input').focus();
     };
     const form=dialog.querySelector('[data-draft-turn]'),input=form.querySelector('input');
     form.addEventListener('submit',event=>{
       event.preventDefault();
+      stopVoice();
       const text=input.value;input.value='';
       if(accountAssistant?.handle(text)){input.focus();return;}
       const answer=interaction.submit(text);
@@ -45,6 +128,8 @@
       if(answer.navigation==='settings'&&typeof showSettings==='function'){opener=null;dialog.close();showSettings();return;}
       input.focus();
     });
+    dialog.addEventListener('cancel',stopVoice);
+    dialog.addEventListener('mishwar-stop-voice',stopVoice);
     dialog.showModal();
     draw(interaction.snapshot(),'مثال: المطار بكرة الساعة ٧.');
     input.focus();
@@ -53,5 +138,5 @@
     const trigger=event.target.closest?.('[data-open-trip-draft]');
     if(trigger)open(trigger);
   });
-  window.addEventListener('mishwar-account-reset',()=>{interaction.clear();opener=null;if(dialog?.open)dialog.close();});
+  window.addEventListener('mishwar-account-reset',()=>{interaction.clear();opener=null;if(dialog?.open){dialog.dispatchEvent(new Event('mishwar-stop-voice'));dialog.close();}});
 })();
