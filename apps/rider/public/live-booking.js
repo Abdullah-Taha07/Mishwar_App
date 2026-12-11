@@ -18,17 +18,20 @@ async function api(payload){
   const ticket=accountContext.capture(),status=accountContext.snapshot().status;
   if(status!=='ready'&&!(payload.action==='estimate'&&status==='unknown'))throw accountContext.stale();
   const endpoint=payload.action==='estimate'?'/api/estimate':'/api/live';
-  const read=['live_session','live_watch','live_history','estimate'].includes(payload.action)?accountContext.readController():null;
+  const pricing=['estimate','live_quote'].includes(payload.action);
+  // A quote can create a server-side price snapshot, but cannot book or pay.
+  // Bound the wait; only an explicit retry requests another quote.
+  const read=(pricing||['live_session','live_watch','live_history'].includes(payload.action))?accountContext.readController():null;
   const controller=read?.controller;
   if(['live_session','live_watch'].includes(payload.action))trackingRead=controller;
   let timeout=null,onAbort=null;
-  const aborted=()=>{const error=Error('Tracking read cancelled');error.name='AbortError';return error};
+  const aborted=()=>{const error=Error('Request cancelled');error.name='AbortError';return error};
   try{
     const deadline=read?new Promise((_,reject)=>{
       onAbort=()=>reject(aborted());
       controller.signal.addEventListener('abort',onAbort,{once:true});
       if(controller.signal.aborted)onAbort();
-      timeout=setTimeout(()=>{const error=Error('انتهت مهلة الاتصال. سنحاول تحديث الرحلة مجددًا.');error.name='TimeoutError';reject(error);controller.abort()},10000);
+      timeout=setTimeout(()=>{const error=Error(pricing?'تأخر حساب الطريق والسعر. أعد الحساب عند عودة الاتصال.':'انتهت مهلة الاتصال. سنحاول تحديث الرحلة مجددًا.');error.name='TimeoutError';reject(error);controller.abort()},10000);
     }):null;
     const work=(async()=>{
       if(controller?.signal.aborted)throw aborted();
@@ -41,8 +44,8 @@ async function api(payload){
       if(!r.ok){if([401,403].includes(r.status)&&['live_session','live_watch'].includes(payload.action)){const confirmed=await window.refreshMishwarRiderAccount?.();if(r.status===401&&confirmed!==true)accountContext.invalidate('session-expired')};const error=Error(d.error||'تعذر الاتصال بالخادم');error.status=r.status;error.code=d.code;throw error}
       return d;
     })();
-    // Only reads are bounded/retried by the existing poller. Payment and booking
-    // mutations keep their original single-attempt behavior.
+    // A pricing timeout does not retry automatically. Payment and booking
+    // keep their original single-attempt behavior.
     return await (deadline?Promise.race([work,deadline]):work);
   }finally{
     if(timeout!==null)clearTimeout(timeout);

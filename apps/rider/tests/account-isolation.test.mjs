@@ -800,3 +800,33 @@ test("RIDER-011 map marker stays stale until fresh GPS and clears on trip switch
 
 test('RIDER navigation remains open when live polling gets a temporary 403',async()=>{const h=harness({ride:null});await flush();const context=h.c.MishwarAccountContext,before=context.capture(),dialog=h.node('#modal'),content=h.node('#modal-content');dialog.open=true;content.innerHTML='KEEP_WALLET_VIEW';h.state.handler=(path,body)=>path==='/api/live'&&['live_session','live_watch'].includes(body?.action)?response({error:'Temporary denial'},403):undefined;await h.c.refreshMishwarTrip(true);await flush();assert.equal(context.isCurrent(before),true);assert.equal(dialog.open,true);assert.equal(content.innerHTML,'KEEP_WALLET_VIEW')});
 test('RIDER confirmed expired authentication still closes private navigation',async()=>{const h=harness({ride:null});await flush();const context=h.c.MishwarAccountContext,dialog=h.node('#modal');dialog.open=true;h.state.owner=null;h.state.handler=(path,body)=>path==='/api/live'&&['live_session','live_watch'].includes(body?.action)?response({error:'Session expired'},401):undefined;await h.c.refreshMishwarTrip(true);await flush();assert.equal(context.snapshot().authenticated,false);assert.equal(dialog.open,false)});
+
+test('a stalled fare request times out, keeps the route inputs and can be retried without booking',async()=>{
+  const h=harness({ride:null});await flush();h.c.carArt=()=>'';
+  let timeout;
+  h.c.setTimeout=(fn,delay)=>{if(delay===10000)timeout=fn;return 1};
+  const pickup={lat:24.7,lng:46.6,name:'Fixture pickup',source:'manual'};
+  const destination={lat:24.71,lng:46.61,name:'Fixture destination'};
+  const old=deferred();
+  const pricing=()=>h.calls.filter(x=>x.body?.action==='live_quote');
+  h.state.handler=(_,body)=>body?.action==='live_quote'&&pricing().length===1?old.promise:undefined;
+  h.c.pickupPoint=pickup;h.c.state.destination=destination;h.c.state.stage='select';
+  const first=h.c.getMishwarBookingQuote();
+  assert.equal(pricing().length,1);assert.equal(typeof timeout,'function');
+  timeout();
+  assert.equal(await first,null);
+  assert.ok(pricing()[0].signal.aborted);
+  assert.match(h.node('#panel').innerHTML,/تأخر حساب الطريق والسعر/);
+  assert.match(h.node('#panel').innerHTML,/data-refresh-quote/);
+  assert.match(h.node('#panel').innerHTML,/data-action="book"[^>]*disabled/);
+  h.c.render();
+  assert.equal(pricing().length,1,'render must not request a new quote');
+  await h.click('data-refresh-quote');await flush();
+  assert.equal(pricing().length,2);
+  assert.deepEqual(pricing()[1].body.pickup,pickup);
+  assert.deepEqual(pricing()[1].body.destination,destination);
+  assert.equal((await h.c.getMishwarBookingQuote()).id,'quote-a');
+  old.resolve(response({id:'expired-result',accountKey:A,payable:9900,offers:[]}));await flush();
+  assert.equal((await h.c.getMishwarBookingQuote()).id,'quote-a');
+  assert.equal(h.calls.some(x=>['live_book','live_payment_init'].includes(x.body?.action)),false);
+});
