@@ -830,3 +830,32 @@ test('a stalled fare request times out, keeps the route inputs and can be retrie
   assert.equal((await h.c.getMishwarBookingQuote()).id,'quote-a');
   assert.equal(h.calls.some(x=>['live_book','live_payment_init'].includes(x.body?.action)),false);
 });
+
+test('reservation review is bound to the verified account, priced endpoints and fare category',async()=>{
+  const h=harness({ride:null});await flush();h.c.carArt=()=>'';
+  h.c.pickupPoint={lat:24.7,lng:46.6,name:'Fixture pickup',source:'manual'};
+  h.c.state.destination={lat:24.71,lng:46.61,name:'Fixture destination'};
+  h.state.handler=(_,body)=>body?.action==='live_quote'?response({accountKey:A,id:'fixture-quote',fare:2400,discount:0,category:body.category,expiresAt:'2030-01-01T00:00:00Z'}):undefined;
+  assert.equal(h.c.getMishwarReservationReview(),null);
+  await h.c.getMishwarBookingQuote();
+  assert.equal(h.c.getMishwarReservationReview().fare,2400);
+  assert.equal(h.c.getMishwarReservationReview().destination,'Fixture destination');
+  h.c.state.tier='comfort';
+  assert.equal(h.c.getMishwarReservationReview(),null);
+  await h.c.getMishwarBookingQuote();
+  assert.equal(h.c.getMishwarReservationReview().category,'comfort');
+  h.c.MishwarAccountContext.beginTransition('fixture');
+  assert.equal(h.c.getMishwarReservationReview(),null);
+});
+
+test('reservation review rejects a discounted or expired quote',async()=>{
+  const h=harness({ride:null});await flush();h.c.carArt=()=>'';
+  h.c.pickupPoint={lat:24.7,lng:46.6,name:'Fixture pickup',source:'manual'};
+  h.c.state.destination={lat:24.71,lng:46.61,name:'Fixture destination'};
+  for(const fields of [{discount:100},{expiresAt:'2020-01-01T00:00:00Z'}]){
+    h.state.handler=(_,body)=>body?.action==='live_quote'?response({accountKey:A,id:'fixture-quote',fare:2400,discount:0,category:body.category,expiresAt:'2030-01-01T00:00:00Z',...fields}):undefined;
+    h.c.resetMishwarQuote();
+    await h.c.getMishwarBookingQuote();
+    assert.equal(h.c.getMishwarReservationReview(),null);
+  }
+});

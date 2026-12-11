@@ -206,7 +206,72 @@ async function receipt(tripId){
  await load();
 }
 // End RDEV-002 receipt controller.
-async function reservations(){const d=modal('الحجوزات المسبقة','<p>جارٍ التحميل…</p>');try{const v=await call('reservations');d.querySelector('.launch-body').innerHTML=`<p class="launch-note">احجز موعدًا بعد ٣٠ دقيقة وحتى ٧ أيام. السعر يحفظ نقدًا دون خصومات. يبدأ البحث قبل الموعد بعشر دقائق، ويصلك تأكيد مستقل عند قبول كابتن؛ توفر السيارة غير مضمون.</p>${!v.schedulerConfigured?'<p class="launch-warning">بانتظار تفعيل المجدول في الخادم. الحجز المسبق غير متاح للتأكيد حاليًا.</p>':''}<form class="launch-form"><label>موعد الانطلاق<input type="datetime-local" name="pickupAt" required></label><p>يستخدم المسار والفئة المحددين في شاشة طلب المشوار.</p><button class="primary" ${v.schedulerConfigured?'':'disabled'}>تأكيد الحجز للمسار المحدد</button></form><p data-error role="alert"></p><h3>حجوزاتي</h3>${v.items.map(x=>`<article class="launch-reservation"><b data-no-translate>${escape(x.destination.name)}</b><p><time datetime="${escape(x.pickup_at)}" data-localized-date>${new Date(x.pickup_at).toLocaleString(window.MishwarEnglish?.locale?.()||'ar-SA')}</time> · ${price(x.fare_halalas)}</p><small>${({scheduled:'مجدول',dispatched:'بدأ البحث عن كابتن',cancelled:'ملغى',missed:'تعذر التنفيذ في الموعد',blocked:'يحتاج مراجعة الحساب'})[x.status]||'قيد المعالجة'}</small>${x.status==='scheduled'?`<button class="secondary" data-cancel-reservation="${escape(x.id)}">إلغاء الحجز المسبق</button>`:''}</article>`).join('')}`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const q=await window.getMishwarBookingQuote?.();if(!q?.id)throw Error('حدد الانطلاق والوجهة والفئة أولًا واحسب سعرًا تلقائيًا دون خصم.');await call('reserve',{quoteId:q.id,pickupAt:new Date(e.target.pickupAt.value).toISOString()});reservations()}catch(err){error(d,err);b.disabled=false}};d.querySelectorAll('[data-cancel-reservation]').forEach(b=>b.onclick=async()=>{try{await call('reserve_cancel',{id:b.dataset.cancelReservation});reservations()}catch(e){error(d,e)}})}catch(e){error(d,e)}}
+async function reservations(){
+ const context=window.MishwarAccountContext,ticket=context?.capture();
+ const d=modal('الحجوزات المسبقة','<p>جارٍ التحميل…</p>');
+ const current=()=>d.open&&d.isConnected&&!!context?.isCurrent(ticket);
+ try{
+  const v=await call('reservations');
+  if(!current())return;
+  const categories={economy:'اقتصادية',comfort:'مريحة',vip:'VIP'};
+  const timeText=value=>new Date(value).toLocaleString(window.MishwarEnglish?.locale?.()||'ar-SA');
+  d.querySelector('.launch-body').innerHTML=`<p class="launch-note">اختر موعدًا بعد ٣٠ دقيقة وحتى ٧ أيام. يبدأ البحث عن كابتن قبل الموعد بعشر دقائق؛ القبول غير مضمون.</p>
+   ${!v.schedulerConfigured?'<p class="launch-warning">بانتظار تفعيل المجدول في الخادم. الحجز المسبق غير متاح للتأكيد حاليًا.</p>':''}
+   <form class="launch-form"><label>موعد الانطلاق (بتوقيت جهازك)<input type="datetime-local" name="pickupAt" required></label><p>يستخدم المسار والفئة في شاشة طلب المشوار. الدفع نقدًا دون خصومات.</p><button class="primary" ${v.schedulerConfigured?'':'disabled'}>راجع السعر والموعد</button></form>
+   <section data-reservation-review hidden aria-label="مراجعة الحجز المسبق"></section><p data-error role="alert"></p><h3>حجوزاتي</h3>
+   ${v.items.map(x=>`<article class="launch-reservation"><b data-no-translate>${escape(x.destination.name)}</b><p><time datetime="${escape(x.pickup_at)}" data-localized-date>${timeText(x.pickup_at)}</time> · ${price(x.fare_halalas)}</p><small>${({scheduled:'مجدول',dispatched:'بدأ البحث عن كابتن',cancelled:'ملغى',missed:'تعذر التنفيذ في الموعد',blocked:'يحتاج مراجعة الحساب'})[x.status]||'قيد المعالجة'}</small>${x.status==='scheduled'?`<button class="secondary" data-cancel-reservation="${escape(x.id)}">إلغاء الحجز المسبق</button>`:''}</article>`).join('')}`;
+  const form=d.querySelector('form'),input=form.elements.namedItem('pickupAt'),review=d.querySelector('[data-reservation-review]'),button=form.querySelector('button');
+  let submitting=false,reviewing=false,uncertain=false;
+  const hideReview=()=>{review.hidden=true;review.replaceChildren()};
+  const validTime=ms=>ms>=Date.now()+30*60000&&ms<=Date.now()+7*86400000;
+  input.addEventListener('input',hideReview);
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   if(!current()||!v.schedulerConfigured||submitting||reviewing||uncertain)return;
+   hideReview();
+   d.querySelector('[data-error]').textContent='';
+   const value=input.value,ms=Date.parse(value);
+   if(!validTime(ms)){error(d,Error('اختر موعدًا بعد ٣٠ دقيقة وحتى ٧ أيام.'));return;}
+   const pickupAt=new Date(ms).toISOString();
+   reviewing=true;button.disabled=true;
+   try{
+    await window.getMishwarBookingQuote?.();
+    if(!current()||input.value!==value)return;
+    const q=window.getMishwarReservationReview?.();
+    if(!q)throw Error('اختر الانطلاق والوجهة والفئة، واحسب سعرًا تلقائيًا دون قسيمة.');
+    review.innerHTML=`<p><b data-no-translate>${escape(q.pickup)}</b> ← <b data-no-translate>${escape(q.destination)}</b></p><p>${escape(categories[q.category])} · ${price(q.fare)} نقدًا</p><p><time datetime="${pickupAt}" data-localized-date>${timeText(pickupAt)}</time></p><button type="button" class="primary" data-confirm-reservation>تأكيد الحجز بهذا السعر</button>`;
+    review.hidden=false;
+    const confirm=review.querySelector('[data-confirm-reservation]');
+    confirm.focus({preventScroll:true});
+    confirm.onclick=async event=>{
+     if(!event.isTrusted||!current()||review.hidden||submitting||uncertain)return;
+     if(input.value!==value||!validTime(ms)||window.getMishwarReservationReview?.()?.quoteId!==q.quoteId){
+      hideReview();error(d,Error('تغيّر السعر أو الموعد، أو انتهت صلاحية العرض. راجع التفاصيل من جديد.'));button.focus();return;
+     }
+     submitting=true;confirm.disabled=true;button.disabled=true;input.disabled=true;
+     try{
+      await call('reserve',{quoteId:q.quoteId,pickupAt});
+      if(current())reservations();
+     }catch{
+      if(!current())return;
+      uncertain=true;hideReview();
+      error(d,Error('لم نتأكد من حفظ الحجز. راجع قائمة حجوزاتك قبل إعادة المحاولة.'));
+      const refresh=document.createElement('button');
+      refresh.type='button';refresh.className='secondary';refresh.textContent='تحديث قائمة حجوزاتي';
+      refresh.onclick=()=>{if(current())reservations()};
+      d.querySelector('[data-error]').after(refresh);
+     }finally{submitting=false;}
+    };
+   }catch(err){if(current())error(d,err);}
+   finally{reviewing=false;if(current()&&!submitting&&!uncertain)button.disabled=false;}
+  };
+  d.querySelectorAll('[data-cancel-reservation]').forEach(b=>b.onclick=async()=>{
+   if(!current()||submitting)return;
+   try{await call('reserve_cancel',{id:b.dataset.cancelReservation});if(current())reservations()}catch(e){if(current())error(d,e);}
+  });
+ }catch(e){if(current())error(d,e);}
+}
+
 async function bookingOptions(){const saved=window.MishwarBookingOptions||{stops:[],guestName:'',businessNote:''},selected=[...(saved.stops||[])];const d=modal('خيارات المشوار',`<p class="launch-note">أضف حتى محطتين قبل الوجهة. يعاد احتساب مسار القيادة والسعر قبل التأكيد. لا توجد رسوم انتظار تلقائية في هذه النسخة.</p><form class="launch-form">${[0,1].map(i=>`<label>محطة ${i+1} · اختياري<input data-stop-search="${i}" value="${escape(selected[i]?.name||'')}" placeholder="ابحث عن مكان في الرياض" autocomplete="off"><div class="stop-results" data-stop-results="${i}"></div></label>`).join('')}<label>حجز لشخص آخر · الاسم<input name="guestName" maxlength="80" value="${escape(saved.guestName)}"></label><label class="launch-check"><input name="guestConsent" type="checkbox" ${saved.guestConsent?'checked':''}>لدي موافقة الشخص على الحجز ومشاركة اسمه مع الكابتن</label><label>مرجع عمل أو شركة · اختياري<input name="businessNote" maxlength="150" value="${escape(saved.businessNote)}"></label><button class="primary">اعتماد الخيارات وإعادة حساب السعر</button></form><p data-error role="alert"></p>`);d.querySelectorAll('[data-stop-search]').forEach(input=>{let timer,sequence=0;input.oninput=()=>{clearTimeout(timer);const i=Number(input.dataset.stopSearch);selected[i]=null;const seq=++sequence;timer=setTimeout(async()=>{const box=d.querySelector('[data-stop-results="'+i+'"]');if(input.value.trim().length<2){box.innerHTML='';return}try{const points=await window.searchMishwarPlaces(input.value);if(seq!==sequence||!d.open)return;box.innerHTML=points.slice(0,5).map((p,j)=>`<button type="button" data-stop-choice="${j}">${escape(p.name)}<small>${escape(p.area||'')}</small></button>`).join('')||'<small>لم تظهر نتائج قريبة.</small>';box.querySelectorAll('button').forEach(b=>b.onclick=()=>{selected[i]=points[Number(b.dataset.stopChoice)];input.value=selected[i].name;box.innerHTML=''})}catch(e){error(d,e)}},350)}});d.querySelector('form').onsubmit=e=>{e.preventDefault();try{const f=e.target,guest=f.guestName.value.trim();if(guest&&!f.guestConsent.checked)throw Error('أكد موافقة الشخص الذي تحجز له');for(const input of d.querySelectorAll('[data-stop-search]'))if(input.value.trim()&&!selected[Number(input.dataset.stopSearch)])throw Error('اختر محطة من نتائج البحث');window.MishwarBookingOptions={stops:selected.filter(Boolean),guestName:guest,guestConsent:f.guestConsent.checked,businessNote:f.businessNote.value.trim()};window.resetMishwarQuote?.();d.close()}catch(err){error(d,err)}}}
 async function refunds(){const d=modal('استرداد رصيد إلى البطاقة','<p>جارٍ التحميل…</p>');try{const v=await call('refunds');d.querySelector('.launch-body').innerHTML=`<p class="launch-note">طلب استرداد كامل لدفعة بطاقة مؤكدة غير مستهلكة في رحلة نشطة أو مكتملة، بشرط توفر قيمتها في المحفظة. يحجز المبلغ للمراجعة ولا يعتبر معادًا للبطاقة حتى تؤكده البوابة.</p>${v.payments.length?`<form class="launch-form"><label>دفعة البطاقة<select name="intentId">${v.payments.map(p=>`<option value="${escape(p.id)}">${p.purpose==='trip'?'دفعة مشوار غير مستهلكة':'شحن محفظة'} · ${price(p.amount_halalas)} · ${new Date(p.created_at).toLocaleDateString('ar-SA')}</option>`).join('')}</select></label><label>السبب<input name="reason" required minlength="3" maxlength="500"></label><button class="primary">طلب الاسترداد وحجز المبلغ</button></form>`:'<p>لا توجد دفعات بطاقة مؤهلة حاليًا. بطاقات شحن مشوار والقسائم ليست دفعات بطاقة قابلة للاسترداد بهذه الآلية.</p>'}<p data-error role="alert"></p>${v.items.map(x=>`<article class="launch-row"><span>${price(x.amount_halalas)}</span><small>${({requested:'بانتظار المراجعة',submitted_unknown:'أرسل للمزود · يحتاج مطابقة',refunded:'أكد المزود الاسترداد',rejected:'مرفوض · أعيد للمحفظة'})[x.status]||x.status}</small></article>`).join('')}`;d.querySelector('form')?.addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await call('refund_request',Object.fromEntries(new FormData(e.target)));refunds()}catch(err){error(d,err);b.disabled=false}})}catch(e){error(d,e)}}
 async function renewals(){const d=modal('تحديث المستندات','<p>جارٍ التحميل…</p>');try{const r=await fetch('/api/documents/renew',{cache:'no-store'}),v=await r.json();if(!r.ok)throw Error(v.error);d.querySelector('.launch-body').innerHTML=`<p class="launch-note">ارفع مستندك المجدد. يبقى المستند الحالي حتى تراجعه الإدارة وتعتمد الجديد. الحد الأقصى ٥ ميجابايت.</p><form class="launch-form"><label>نوع المستند<select name="kind"><option value="identity">الهوية أو الإقامة</option><option value="license">رخصة القيادة</option><option value="registration">الاستمارة</option><option value="insurance">التأمين</option></select></label><label>تاريخ الانتهاء الجديد<input name="expiresAt" type="date" required></label><label>صورة أو PDF<input name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required></label><button class="primary">إرسال المستند للمراجعة</button></form><p data-error role="alert"></p>${v.items.map(x=>`<article class="launch-row"><span>${({identity:'الهوية/الإقامة',license:'الرخصة',registration:'الاستمارة',insurance:'التأمين'})[x.kind]} · ${escape(x.expires_at)}</span><small>${({pending:'بانتظار المراجعة',approved:'معتمد',rejected:'مرفوض'})[x.status]} ${escape(x.reason)}</small></article>`).join('')}`;d.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const response=await fetch('/api/documents/renew',{method:'POST',body:new FormData(e.target)}),result=await response.json();if(!response.ok)throw Error(result.error);renewals()}catch(err){error(d,err);b.disabled=false}}}catch(e){error(d,e)}}
