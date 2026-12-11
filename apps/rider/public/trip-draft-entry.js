@@ -10,6 +10,7 @@
     }))dialog.querySelector('[data-draft-value="'+field+'"]').textContent=value||'غير محدد';
     const review=dialog.querySelector('[data-draft-review]');
     review.hidden=state?.readyForReview!==true;
+    dialog.querySelector('[data-draft-find]').hidden=!state?.destination;
   }
   function bindVoice(panel, input){
     const status=panel.querySelector('[data-voice-status]');
@@ -97,7 +98,7 @@
     dialog=document.createElement('dialog');
     dialog.className='trip-draft-dialog';dialog.id='mishwar-trip-draft';
     dialog.setAttribute('dir','rtl');dialog.setAttribute('aria-labelledby','trip-draft-title');
-    dialog.innerHTML='<div class="trip-draft-heading"><h2 id="trip-draft-title">مساعد المشوار</h2><button type="button" class="secondary" data-draft-close>إغلاق</button></div><p class="feature-intro">اكتب أو استخدم صوت جهازك إذا كان يدعم العربية محليًا. لا حجز تلقائي.</p><dl class="trip-draft-values"><div><dt>الوجهة</dt><dd data-draft-value="destination"></dd></div><div><dt>اليوم</dt><dd data-draft-value="day"></dd></div><div><dt>الوقت</dt><dd data-draft-value="time"></dd></div></dl><p data-draft-status role="status"></p><section data-account-assistant hidden aria-label="مساعد الحساب"></section><form data-draft-turn><label for="trip-draft-input">اكتب طلبك أو إجابتك</label><input id="trip-draft-input" name="turn" maxlength="240" required placeholder="المطار بكرة الساعة ٧"><button class="primary" type="submit">إرسال للمساعد</button></form><div class="trip-account-actions"><button class="secondary" type="button" data-draft-mic>تكلّم</button><button class="secondary" type="button" data-draft-listen>اسمع الرد</button></div><p data-voice-status role="status"></p><p data-draft-review hidden>راجع المسودة هنا. لإرسال طلب فعلي استخدم شاشة الحجز وأكّده بنفسك.</p><button class="secondary trip-draft-reset" type="button" data-draft-clear>مسح المسودة</button>';
+    dialog.innerHTML='<div class="trip-draft-heading"><h2 id="trip-draft-title">مساعد المشوار</h2><button type="button" class="secondary" data-draft-close>إغلاق</button></div><p class="feature-intro">اكتب أو استخدم صوت جهازك إذا كان يدعم العربية محليًا. لا حجز تلقائي.</p><dl class="trip-draft-values"><div><dt>الوجهة</dt><dd data-draft-value="destination"></dd></div><div><dt>اليوم</dt><dd data-draft-value="day"></dd></div><div><dt>الوقت</dt><dd data-draft-value="time"></dd></div></dl><p data-draft-status role="status"></p><section data-account-assistant hidden aria-label="مساعد الحساب"></section><form data-draft-turn><label for="trip-draft-input">اكتب طلبك أو إجابتك</label><input id="trip-draft-input" name="turn" maxlength="240" required placeholder="المطار بكرة الساعة ٧"><button class="primary" type="submit">إرسال للمساعد</button></form><div class="trip-account-actions"><button class="secondary" type="button" data-draft-mic>تكلّم</button><button class="secondary" type="button" data-draft-listen>اسمع الرد</button></div><p data-voice-status role="status"></p><p data-draft-review hidden>هذه مسودة، وليست رحلة مجدولة.</p><button class="secondary" type="button" data-draft-find hidden>ابحث عن هذه الوجهة</button><button class="secondary trip-draft-reset" type="button" data-draft-clear>مسح المسودة</button>';
     document.body.append(dialog);
     const accountAssistant=window.MishwarRiderAccountAssistant?.mount(dialog.querySelector('[data-account-assistant]'),{
       input:dialog.querySelector('input'),
@@ -115,6 +116,15 @@
     dialog.querySelector('[data-draft-close]').onclick=()=>{stopVoice();dialog.close();};
     dialog.querySelector('[data-draft-clear]').onclick=()=>{
       stopVoice();interaction.clear();draw(null,'مُسحت المسودة المحلية.');dialog.querySelector('input').focus();
+    };
+    dialog.querySelector('[data-draft-find]').onclick=event=>{
+      if(!event.isTrusted||!dialog.open)return;
+      const query=interaction.snapshot()?.destination;
+      if(!query||typeof searchMishwarDraftDestination!=='function')return;
+      const previous=opener;
+      stopVoice();opener=null;dialog.close();
+      if(!searchMishwarDraftDestination(query,previous)&&previous?.isConnected)
+        previous.focus({preventScroll:true});
     };
     const form=dialog.querySelector('[data-draft-turn]'),input=form.querySelector('input');
     form.addEventListener('submit',event=>{

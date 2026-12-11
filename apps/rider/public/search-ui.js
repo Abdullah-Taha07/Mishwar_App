@@ -92,6 +92,24 @@ searchSheet.addEventListener('click',e=>{
  if(b.dataset.searchFavorite!==undefined){const p=editor.visibleResults[Number(b.dataset.searchFavorite)];if(!p)return;if(!addressStorage('mishwar-favorites')){toast('سجّل الدخول لحفظ المفضلة لهذا الحساب.');return}const list=savedAddresses(),exists=list.some(f=>sameFavoritePlace(f,p));saveAddressList('mishwar-favorites',exists?list.filter(f=>!sameFavoritePlace(f,p)):[p,...list].slice(0,30),searchOwnerTicket);drawSuggestions();return}
  if(b.dataset.searchSelect!==undefined){const p=editor.visibleResults[Number(b.dataset.searchSelect)],target=editor.target;if(!p)return;rememberAddress(p);closeAddressEditor();if(target==='pickup'){setPickup(p);if(!state.destination)openSearchSheet('destination')}else{choose(p);fitLocations()}}
 });
+// A draft may seed the existing search, but it cannot select a point or schedule a ride.
+function searchMishwarDraftDestination(query,returnFocus){
+ if(typeof query!=='string'||!['home','select'].includes(state.stage))return false;
+ const normalized=query.trim();
+ if(normalized.length<2||normalized.length>100)return false;
+ openSearchSheet('destination');
+ if(returnFocus?.isConnected)searchReturn=returnFocus;
+ const input=$('#search-destination');
+ input.value=normalized;
+ const notice=document.createElement('p');
+ notice.className='feature-intro';notice.id='draft-search-notice';
+ notice.textContent='هذا بحث عن الوجهة فقط. موعد المسودة لم يُنقل إلى الحجز.';
+ searchSheet.querySelector('#draft-search-notice')?.remove();
+ input.closest('.search-route').after(notice);
+ input.setAttribute('aria-describedby',notice.id);
+ scheduleAddressSearch(normalized);
+ return true;
+}
 const chooseNamed=choose;
 choose=function(point){if(validPoint(point)){chooseNamed(point);return}if(typeof point?.name!=='string'||!point.name.trim())return;openSearchSheet('destination');$('#search-destination').value=point.name;scheduleAddressSearch(point.name)};
 new ResizeObserver(()=>{if(!searchSheet.hidden)drawSuggestions()}).observe(searchSheet);
