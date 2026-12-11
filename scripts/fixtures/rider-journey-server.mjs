@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {AsyncLocalStorage} from 'node:async_hooks';
-import {createServer} from 'node:http';
+import {createServer as createHttpServer} from 'node:http';
+import {createServer as createHttpsServer} from 'node:https';
 import {existsSync, readFileSync, realpathSync} from 'node:fs';
 import {extname, isAbsolute, join, relative, resolve} from 'node:path';
 import {makeEnv} from '../../apps/hub/tests/fixtures.mjs';
@@ -27,11 +28,17 @@ const cookieOf = response => String(response.headers.get('set-cookie') || '').sp
 const normalizedPhone = phone => '+966' + phone.slice(1);
 const pointValid = point => Number.isFinite(point.lat) && Number.isFinite(point.lng) && point.lat >= 23.8 && point.lat <= 25.5 && point.lng >= 45.5 && point.lng <= 48;
 
-export async function startJourneyServer({publicRoot = 'apps/rider/dist/public', tomtomFixture = null} = {}) {
+export async function startJourneyServer({publicRoot = 'apps/rider/dist/public', tomtomFixture = null, sharedBrowsers = false, tls = null} = {}) {
   assert.equal(activeServer, false, 'Close the previous local journey server first');
   assert.ok(tomtomFixture === null || typeof tomtomFixture === 'function', 'TomTom fixture must be a provider-boundary function');
   const root = realpathSync(resolve(publicRoot));
   assert.ok(existsSync(join(root, 'index.html')), 'Supply an existing rider public build; this helper does not build');
+  const createServer = handler => tls ? createHttpsServer(tls,handler) : createHttpServer(handler);
+  const scheme=tls?'https':'http';
+  const portals = sharedBrowsers ? {
+    captain:(await import('../../apps/hub/dist/server/index.js')).default,
+    admin:(await import('../../apps/admin/dist/server/index.js')).default,
+  } : null;
   activeServer = true;
   const originalFetch = globalThis.fetch;
   const context = new AsyncLocalStorage();
@@ -177,6 +184,31 @@ export async function startJourneyServer({publicRoot = 'apps/rider/dist/public',
     pending.add(work); void work.finally(() => pending.delete(work));
   });
 
+  // Separate loopback origins and separate browser contexts share only the
+  // migration-backed test database. Admin's identity represents local Access.
+  const portalOrigins={};
+  const portalServers=portals?Object.entries(portals).map(([role,gateway])=>{
+    const instance=createServer(async(req,res)=>{
+      try{
+        if(!current||closed||resetting){res.writeHead(503).end();return;}
+        const state=current,origin=portalOrigins[role],url=new URL(req.url,origin);
+        if(url.origin!==origin){res.writeHead(403).end();return;}
+        let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>20000)throw Error('Oversized local request');}
+        let action=null;try{action=JSON.parse(raw)?.action??null}catch{}
+        const request=new Request(url,{method:req.method,headers:req.headers,...(['GET','HEAD'].includes(req.method)?{}:{body:raw})});
+        const adminEnv={ADMIN_EMAIL:state.env.CAPTAIN_ADMIN_EMAIL,HUB_URL:HUB_ORIGIN,HUB_SERVICE_KEY:state.env.ADMIN_SERVICE_KEY,HUB_ACCESS_TOKEN:'local-access-fixture'};
+        const access={getIdentity:async()=>({id:'local-access-fixture',email:state.env.CAPTAIN_ADMIN_EMAIL})};
+        const reply=await context.run({state,phase:'browser-'+role},()=>role==='admin'?gateway.fetch(request,adminEnv,{access}):gateway.fetch(request,state.env,{}));
+        if(url.pathname.startsWith('/api/'))audit.requests.push({scenarioId:state.fixture.scenarioId,phase:'browser-'+role,path:url.pathname,action,method:req.method,status:reply.status});
+        const headers=Object.fromEntries(reply.headers);
+        const cookies=reply.headers.getSetCookie();
+        if(cookies.length)headers['set-cookie']=cookies;
+        res.writeHead(reply.status,headers).end(Buffer.from(await reply.arrayBuffer()));
+      }catch(error){audit.errors.push({error:role+': '+String(error.message).slice(0,180)});if(!res.headersSent)res.writeHead(500);res.end();}
+    });
+    return {role,instance};
+  }):[];
+
   async function verifiedAccount(state, role) {
     const credentials = role === 'rider' ? RIDER : CAPTAIN;
     const call = (path, body, cookie) => role === 'rider' ? riderCall(state, path, body, cookie) : hubCall(state, path, body, cookie);
@@ -241,7 +273,7 @@ export async function startJourneyServer({publicRoot = 'apps/rider/dist/public',
       const env = makeEnv(true);
       Object.assign(env, {AUTHENTICA_API_KEY: SMS_KEY, AUTHENTICA_TEMPLATE_ID: '91', TOMTOM_ENABLED: 'true', TOMTOM_API_KEY: MAP_KEY, REQUIRE_COMMERCIAL_ROUTES: 'true'});
       const fixture = {
-        scenarioId: String(scenarioId), returning: Boolean(returning), credentials: {...RIDER}, otp: OTP,
+        scenarioId: String(scenarioId), returning: Boolean(returning), credentials: {...RIDER}, ...(portals?{captainCredentials:{...CAPTAIN}}:{}), otp: OTP,
         places: {pickup: {...PICKUP}, destination: {...DESTINATION}},
         gps: {latitude: PICKUP.lat, longitude: PICKUP.lng, accuracy: 5},
         disclosure: 'Synthetic provider facts and eligible captain; rider enters addresses and creates quotes/bookings only through the UI.',
@@ -292,8 +324,10 @@ export async function startJourneyServer({publicRoot = 'apps/rider/dist/public',
   async function close() {
     if (closed) return;
     closed = true;
-    server.closeAllConnections();
-    await new Promise(done => server.close(done));
+    await Promise.all([server,...portalServers.map(x=>x.instance)].map(instance=>{
+      instance.closeAllConnections();
+      return new Promise(done=>instance.close(done));
+    }));
     await Promise.allSettled([...pending]);
     current?.env.db.close();
     if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
@@ -310,8 +344,12 @@ export async function startJourneyServer({publicRoot = 'apps/rider/dist/public',
   }
   try {
     await new Promise((done, reject) => {server.once('error', reject); server.listen(0, '127.0.0.1', done);});
-    origin = 'http://127.0.0.1:' + server.address().port;
+    origin = scheme+'://127.0.0.1:' + server.address().port;
+    for(const {role,instance} of portalServers){
+      await new Promise((done,reject)=>{instance.once('error',reject);instance.listen(0,'127.0.0.1',done)});
+      portalOrigins[role]=scheme+'://127.0.0.1:'+instance.address().port;
+    }
     await resetFixture();
-    return {origin, get env() {return current.env;}, get fixture() {return current.fixture;}, audit, resetFixture, advanceTrip, captainCommand, snapshot, close};
+    return {origin, portalOrigins, get env() {return current.env;}, get fixture() {return current.fixture;}, audit, resetFixture, advanceTrip, captainCommand, snapshot, close};
   } catch (error) {await close(); throw error;}
 }

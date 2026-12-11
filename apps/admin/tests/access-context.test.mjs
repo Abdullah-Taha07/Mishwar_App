@@ -21,3 +21,15 @@ test('verified Cloudflare Access owner succeeds regardless of forged client-side
  assert.equal((await result.json()).ready,true);
  assert.deepEqual(await portalAdmin(forged(),env,context('OWNER@example.test')),{id:'trusted-access-subject',email:'owner@example.test'});
 });
+
+test('admin console session recognizes verified Access owner, and no other caller',async()=>{
+ const url='https://admin.example.test/api/admin-auth/session';
+ const request=new Request(url,{headers:forged().headers});
+ assert.equal((await portal.fetch(request,env,{})).status,403);
+ assert.equal((await portal.fetch(request,env,context('other@example.test'))).status,403);
+ const reply=await portal.fetch(request,env,context('owner@example.test'));
+ assert.equal(reply.status,200);
+ assert.equal(reply.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await reply.json(),{authenticated:true});
+ assert.equal((await portal.fetch(new Request(url,{method:'POST'}),env,context('owner@example.test'))).status,405);
+});

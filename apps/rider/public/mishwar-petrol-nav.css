@@ -1,6 +1,6 @@
 /* Scoped visual layer: Mishwar petrol navigation, rider and verified balance UI. */
 :root{--mw-petrol:#083344;--mw-petrol-deep:#102d38;--mw-turquoise:#06b6d4;--mw-page:#f4f8f9;--mw-nav-height:64px}
-#drawer .drawer-links [data-section="profile"],#drawer .drawer-links [data-section="wallet"],#drawer .drawer-links [data-section="trips"]{display:none!important}
+#drawer .drawer-links [data-section="wallet"],#drawer .drawer-links [data-section="trips"]{display:none!important}
 #mishwar-rider-account-shortcut{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:15px;border:1px solid #cce2e8;background:#eaf4f6;color:var(--mw-petrol);cursor:pointer;order:10}
 #mishwar-rider-account-shortcut svg{width:23px;height:23px}
 #mishwar-rider-account-shortcut:focus-visible,.mw-rider-wallet-card:focus-visible{outline:3px solid var(--mw-turquoise);outline-offset:2px}
