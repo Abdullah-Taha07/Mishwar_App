@@ -195,3 +195,23 @@ test('typing during capture, rejected permission and account reset do not submit
   assert.equal(f.input.value,'');
   assert.ok(f.stops()>0);
 });
+
+test('immediate Arabic ride draft stays unbooked and switches safely to or from scheduling',()=>{
+  for(const word of ['الآن','الحين','دلوقتي']){
+    const engine=sandbox().MishwarTripDraftDialogue.create();
+    const immediate=engine.submit('أبغى المطار '+word);
+    assert.equal(immediate.draft.readyForReview,true);
+    assert.equal(immediate.draft.timeLabel,'الآن');
+    assert.match(immediate.message,/لم يُرسل/);
+    assert.match(engine.submit('احجز الآن').message,/يدويًا/);
+    const conflicting=engine.submit('المطار بكرة '+word);
+    assert.match(conflicting.message,/لم أغيّر/);
+    assert.equal(conflicting.draft.timeLabel,'الآن');
+    assert.match(engine.submit('المطار مو '+word).message,/لم أغيّر الموعد/);
+    const scheduled=engine.submit('بكرة الساعة سبعة مساءً');
+    assert.equal(scheduled.draft.id,immediate.draft.id);
+    assert.equal(scheduled.draft.timeLabel,'7:00 مساءً');
+    assert.equal(engine.submit('خلها '+word).draft.period,null);
+    assert.equal(engine.submit('بكرة').draft.readyForReview,false);
+  }
+});

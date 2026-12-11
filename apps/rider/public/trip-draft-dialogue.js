@@ -12,11 +12,11 @@
     .split(' ').map(token=>Object.hasOwn(hourWords,token)?hourWords[token]:token).join(' ');
   const dayLabels = {today:'اليوم',tomorrow:'غدًا',dayAfterTomorrow:'بعد غد'};
   const periodLabels = {am:'صباحًا',pm:'مساءً'};
-  const complete = draft => !!(draft?.destination && draft.day && draft.hour !== null && draft.period);
+  const complete = draft => !!(draft?.destination && (draft.now || (draft.day && draft.hour !== null && draft.period)));
   const view = draft => !draft ? null : Object.freeze({
     ...draft,
-    dayLabel:dayLabels[draft.day] || '',
-    timeLabel:draft.hour === null ? '' : String(draft.hour) + ':' + String(draft.minute).padStart(2,'0') +
+    dayLabel:draft.now ? 'اليوم' : dayLabels[draft.day] || '',
+    timeLabel:draft.now ? 'الآن' : draft.hour === null ? '' : String(draft.hour) + ':' + String(draft.minute).padStart(2,'0') +
       (draft.period ? ' ' + periodLabels[draft.period] : ''),
     readyForReview:complete(draft),
   });
@@ -26,6 +26,7 @@
     const result = (message, navigation=null) => Object.freeze({draft:view(draft),message,navigation});
     function nextQuestion(){
       if(!draft.destination)return 'ما وجهتك؟ في هذه التجربة يمكنك قول «المطار».';
+      if(draft.now)return 'المسودة للانطلاق الآن. اختر الوجهة من البحث، ولم يُرسل أي طلب حجز.';
       if(!draft.day)return 'متى تبي مشوار المطار؟ اليوم أم غدًا؟';
       if(draft.hour === null)return 'الساعة كم؟';
       if(!draft.period)return 'الساعة ' + draft.hour + ' صباحًا أم مساءً؟';
@@ -65,10 +66,21 @@
         if(hour===0){if(period==='pm')return result('الوقت والفترة غير متطابقين. اذكر الوقت مرة أخرى.');hour=12;period='am';}
         else if(hour>12){if(period==='am')return result('الوقت والفترة غير متطابقين. اذكر الوقت مرة أخرى.');hour-=12;period='pm';}
       }
-      if(!destination&&!day&&!time&&!period)
+      const nowWord='(?:الان|الحين|دلوقتي)';
+      if(new RegExp('(?:^| )(?:لا|مش|مو|موش|مب|ليس|غير) '+nowWord+'(?: |$)').test(text))
+        return result('متى تبي تنطلق؟ لم أغيّر الموعد.');
+      const asksNow=new RegExp('^(?:(?:خليها|خلها|الانطلاق) )?'+nowWord+'$').test(text)||
+        (!!destination&&new RegExp(' '+nowWord+'$').test(text));
+      if(asksNow&&(day||time||period))return result('هل تبي تنطلق الآن أم في الموعد المذكور؟ لم أغيّر المسودة.');
+      if(!destination&&!day&&!time&&!period&&!asksNow)
         return result(draft?nextQuestion():'جرّب «أبغى أروح المطار بكرة الساعة ٧».');
-      if(!draft)draft={id:'draft-'+(++sequence),destination:null,day:null,hour:null,minute:0,period:null};
+      if(!draft)draft={id:'draft-'+(++sequence),destination:null,day:null,hour:null,minute:0,period:null,now:false};
       if(destination)draft.destination=destination;
+      if(asksNow){
+        Object.assign(draft,{now:true,day:null,hour:null,minute:0,period:null});
+      }else if(day||time||period){
+        draft.now=false;
+      }
       if(day)draft.day=day;
       if(time){draft.hour=hour;draft.minute=minute;}
       if(period)draft.period=period;
