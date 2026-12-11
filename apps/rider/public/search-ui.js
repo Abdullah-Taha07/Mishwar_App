@@ -86,7 +86,21 @@ searchSheet.addEventListener('click',e=>{
  const context=window.MishwarAccountContext;if(context&&searchOwnerTicket&&!context.isCurrent(searchOwnerTicket)){closeAddressEditor();return}
  if(b.hasAttribute('data-search-close')){closeAddressEditor({restoreFocus:true});return}
  if(b.dataset.searchClear){const input=$('#search-'+b.dataset.searchClear);input.value='';invalidateSearchPoint(b.dataset.searchClear);selectSearchField(b.dataset.searchClear);return}
- if(b.hasAttribute('data-search-map')){const target=editor.target;startMapPick(target);return}
+ if(b.hasAttribute('data-search-map')){
+  const target=editor.target,returnFocus=searchReturn,ticket=searchOwnerTicket;
+  const values=Object.fromEntries(['pickup','destination'].map(id=>[id,$('#search-'+id).value]));
+  const fromDraft=!!searchSheet.querySelector('#draft-search-notice');
+  startMapPick(target,{onCancel(){
+   if(context&&ticket&&!context.isCurrent(ticket))return;
+   openSearchSheet(target);
+   if(returnFocus?.isConnected)searchReturn=returnFocus;
+   for(const [id,value] of Object.entries(values))$('#search-'+id).value=value;
+   if(fromDraft)showDraftSearchNotice();
+   selectSearchField(target);
+   searchSheet.querySelector('[data-search-map]')?.focus({preventScroll:true});
+  }});
+  return;
+ }
  if(b.hasAttribute('data-search-location')){locatePickup();return}
  if(b.hasAttribute('data-search-note')){closeAddressEditor();modal('ملاحظة للوصول',`<p class="feature-intro">مثال: أمام البوابة الرئيسية أو بجوار المدخل الشمالي.</p><form id="arrival-note"><label for="arrival-text">الملاحظة</label><textarea id="arrival-text" maxlength="200" rows="3">${esc(searchNote)}</textarea><button class="primary" type="submit">حفظ الملاحظة</button></form>`);$('#arrival-note').onsubmit=ev=>{ev.preventDefault();searchNote=$('#arrival-text').value.trim();$('#modal').close();toast('ستصل الملاحظة للكابتن عند تأكيد الطلب')};return}
  if(b.dataset.searchFavorite!==undefined){const p=editor.visibleResults[Number(b.dataset.searchFavorite)];if(!p)return;if(!addressStorage('mishwar-favorites')){toast('سجّل الدخول لحفظ المفضلة لهذا الحساب.');return}const list=savedAddresses(),exists=list.some(f=>sameFavoritePlace(f,p));saveAddressList('mishwar-favorites',exists?list.filter(f=>!sameFavoritePlace(f,p)):[p,...list].slice(0,30),searchOwnerTicket);drawSuggestions();return}
@@ -101,14 +115,18 @@ function searchMishwarDraftDestination(query,returnFocus){
  if(returnFocus?.isConnected)searchReturn=returnFocus;
  const input=$('#search-destination');
  input.value=normalized;
+ showDraftSearchNotice();
+ scheduleAddressSearch(normalized);
+ return true;
+}
+function showDraftSearchNotice(){
+ const input=$('#search-destination');
  const notice=document.createElement('p');
  notice.className='feature-intro';notice.id='draft-search-notice';
  notice.textContent='هذا بحث عن الوجهة فقط. موعد المسودة لم يُنقل إلى الحجز.';
  searchSheet.querySelector('#draft-search-notice')?.remove();
  input.closest('.search-route').after(notice);
  input.setAttribute('aria-describedby',notice.id);
- scheduleAddressSearch(normalized);
- return true;
 }
 const chooseNamed=choose;
 choose=function(point){if(validPoint(point)){chooseNamed(point);return}if(typeof point?.name!=='string'||!point.name.trim())return;openSearchSheet('destination');$('#search-destination').value=point.name;scheduleAddressSearch(point.name)};

@@ -42,8 +42,8 @@ openSearchSheet=function(target){openSearchBeforeSheet(target);prepareExpandedSh
 const renderBeforeSheet=render;
 render=function(){renderBeforeSheet();prepareCompactSheet()};
 const mapPickBeforeSheet=startMapPick,finishPickBeforeSheet=finishMapPick;
-startMapPick=function(target){document.body.classList.remove('rider-home-sheet');mapPickBeforeSheet(target)};
-finishMapPick=function(){finishPickBeforeSheet();prepareCompactSheet()};
+startMapPick=function(target,options){document.body.classList.remove('rider-home-sheet');return mapPickBeforeSheet(target,options)};
+finishMapPick=function(options){finishPickBeforeSheet(options);prepareCompactSheet()};
 document.addEventListener('click',e=>{
  if(!e.target.closest('[data-sheet-other]'))return;
  const favorites=savedAddresses();

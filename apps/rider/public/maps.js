@@ -93,15 +93,15 @@ function setPickup(point){if(!validPoint(point))return;pickupPoint=point;render(
 function focusAddress(target){closeAddressEditor();if($('#modal').open)$('#modal').close();if(!['home','select'].includes(state.stage))setStage('home');requestAnimationFrame(()=>{const input=$(`[data-address="${target}"]`);if(input){input.focus({preventScroll:true});input.select()}})}
 showSearch=function(){focusAddress('destination')};function showPickupOptions(){focusAddress('pickup')}
 async function locatePickup(){if(locating)return;if(!navigator.geolocation){toast('الموقع غير مدعوم. اكتب عنوان الانطلاق أو اختره من الخريطة.');return}closeAddressEditor();document.activeElement?.blur();locating=true;toast('جارٍ تحديد موقعك…');navigator.geolocation.getCurrentPosition(async pos=>{toast('جارٍ جلب اسم العنوان…');const point=await reverseAddress({lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy});locating=false;setPickup(point)},error=>{locating=false;toast(error.code===1?'اسمح بإذن الموقع، أو اكتب عنوانك مباشرة.':'تعذر تحديد الموقع. ابحث عن عنوان أو اختر من الخريطة.')},{enableHighAccuracy:true,timeout:15000,maximumAge:30000})}
-let pickReturnFocus=null,pickPreviewPoint=null;
+let pickReturnFocus=null,pickPreviewPoint=null,pickOnCancel=null;
 window.getMishwarMapPickPreview=()=>pickPreviewPoint;
 function showMapPickPreview(point){
  pickPreviewPoint=validPoint(point)?{lat:point.lat,lng:point.lng}:null;
  window.dispatchEvent(new Event('mishwar-map-pick-preview'));
 }
-function startMapPick(target){
+function startMapPick(target,{onCancel=null}={}){
  if(!liveMap){toast('تعذر تحميل الخريطة. تحقق من الإنترنت.');return}
- pickReturnFocus=document.activeElement;closeAddressEditor();document.activeElement?.blur();$('#modal').close();
+ pickOnCancel=onCancel;pickReturnFocus=document.activeElement;closeAddressEditor();document.activeElement?.blur();$('#modal').close();
  pickingTarget=target;candidatePoint=null;candidateSequence++;candidateMarker?.remove();candidateMarker=null;
  document.body.classList.add('map-picking');$('#map-pick-bar')?.remove();showMapPickPreview(null);
  const isPickup=target==='pickup',bar=document.createElement('section');
@@ -127,9 +127,12 @@ async function candidateAt(point){
  candidatePoint=named;label.textContent=named.name+(named.area?' · '+named.area:'');confirm.disabled=false;
 }
 function finishMapPick({restoreFocus=false}={}){
- const trigger=pickReturnFocus;pickReturnFocus=null;pickingTarget=null;candidatePoint=null;candidateSequence++;
+ const trigger=pickReturnFocus,onCancel=pickOnCancel;pickReturnFocus=null;pickOnCancel=null;pickingTarget=null;candidatePoint=null;candidateSequence++;
  candidateMarker?.remove();candidateMarker=null;showMapPickPreview(null);document.body.classList.remove('map-picking');$('#map-pick-bar')?.remove();
- if(restoreFocus&&trigger?.isConnected)trigger.focus({preventScroll:true});
+ if(restoreFocus){
+  if(onCancel)onCancel();
+  else if(trigger?.isConnected)trigger.focus({preventScroll:true});
+ }
  requestAnimationFrame(()=>{liveMap?.invalidateSize();if(!restoreFocus)fitLocations()});
 }
 document.addEventListener('keydown',event=>{

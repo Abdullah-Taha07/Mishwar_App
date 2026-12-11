@@ -25,7 +25,7 @@ function stopWatch(){locationTracker.stop()}
 window.stopMishwarLocation=()=>{save('mishwar-location-follow',false);stopWatch();toast('تم إيقاف متابعة الموقع')};
 const manualSet=setPickup;setPickup=function(point){if(!validPoint(point))return;window.beginMishwarManualPickup();const selected={...point,source:'manual'};delete selected.observedAt;delete selected.accuracy;manualSet(selected)};
 locatePickup=function(){return startLocation(true)};const locate=$('#locate');if(locate)locate.onclick=locatePickup;
-const pickOnMap=startMapPick;startMapPick=function(target){if(target==='pickup'&&liveMap)window.beginMishwarManualPickup();return pickOnMap(target)};
+const pickOnMap=startMapPick;startMapPick=function(target,options){if(target==='pickup'&&liveMap)window.beginMishwarManualPickup();return pickOnMap(target,options)};
 document.addEventListener('input',e=>{if(e.target.matches('[data-address="pickup"],[data-search-address="pickup"]')){window.beginMishwarManualPickup();pickupPoint=null;syncMapPoints()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWatch();else if(read('mishwar-location-follow',false))startLocation()});window.addEventListener('pagehide',stopWatch);window.addEventListener('pageshow',()=>{if(read('mishwar-location-follow',false))startLocation()});
 window.addEventListener('mishwar-account-reset',()=>{pendingLocationChoice=null;document.querySelector('#permission-onboarding')?.remove();save('mishwar-location-follow',false);locationTracker.reset();persistManual(false);pickupPoint=null;window.mishwarSearchLocation=null;syncMapPoints()});

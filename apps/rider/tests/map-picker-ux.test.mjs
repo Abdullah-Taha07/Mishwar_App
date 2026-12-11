@@ -57,3 +57,14 @@ test('invalid or superseded picks cannot confirm an old address',async()=>{
   assert.equal(h.confirm.disabled,true);assert.equal(h.c.candidatePoint,null);assert.equal(h.c.getMishwarMapPickPreview(),null);
   assert.match(h.status.textContent,/تعذر تحديد/);
 });
+
+test('map cancellation restores the calling search exactly once; map confirmation never reopens it',()=>{
+  const h=harness();let reopened=0;
+  h.c.startMapPick('destination',{onCancel(){reopened++;}});
+  h.c.finishMapPick({restoreFocus:true});
+  h.c.finishMapPick({restoreFocus:true});
+  assert.equal(reopened,1);
+  h.c.startMapPick('pickup',{onCancel(){reopened++;}});
+  h.c.finishMapPick();
+  assert.equal(reopened,1);
+});
