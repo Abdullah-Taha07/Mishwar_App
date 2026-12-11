@@ -14,7 +14,8 @@ function containSearchFocus(active){
  }else{for(const [node,inert]of searchBackground)node.inert=inert;searchBackground.clear()}
 }
 function restoreSearchFocus(){
- const target=searchReturn?.matches('[data-address]')?$('#panel>.primary')||searchReturn:searchReturn;
+ const target=searchReturn?.matches('[data-address]')?$('#panel>.primary')||searchReturn:
+  searchReturn?.matches('[data-edit-route]')&&!searchReturn.isConnected?$('#panel [data-edit-route]'):searchReturn;
  if(target?.isConnected)target.focus({preventScroll:true});
 }
 function searchFocusable(){return [...searchSheet.querySelectorAll('button:not([disabled]),input:not([disabled]),a[href],[tabindex="0"]')].filter(node=>!node.hidden&&node.getAttribute?.('aria-hidden')!=='true')}
@@ -30,7 +31,7 @@ function openSearchSheet(target){
  searchOwnerTicket=window.MishwarAccountContext?.capture()||null;
  if(!searchSheet.hidden){selectSearchField(target);return}
  searchReturn=document.activeElement;closeAddressEditor();selectedSearchTarget=target;searchSheet.hidden=false;document.body.classList.add('search-open');containSearchFocus(true);
- searchSheet.innerHTML=`<header class="search-header"><button class="icon-btn" data-search-close aria-label="إغلاق البحث">${icon('close')}</button><strong>إلى أين وجهتك؟</strong><span>مشوار</span></header><div class="search-route">${['pickup','destination'].map((id,i)=>`<div class="search-route-row"><span class="search-route-dot ${i?'end':''}"></span><label for="search-${id}">${i?'الوجهة':'نقطة الانطلاق'}<input id="search-${id}" data-search-address="${id}" role="combobox" aria-autocomplete="list" aria-controls="search-results-list" aria-expanded="true" autocomplete="off" enterkeyhint="search" placeholder="${i?'ابحث عن وجهتك':'ابحث عن نقطة الانطلاق'}" value="${esc((i?state.destination:pickupPoint)?.name||'')}"></label><button class="icon-btn" data-search-clear="${id}" aria-label="مسح ${i?'الوجهة':'الانطلاق'}">${icon('close')}</button></div>`).join('')}</div><div class="search-actions"><button data-search-map>${icon('pin')} اختر على الخريطة</button><button data-search-location>${icon('target-locate')} موقعي الحالي</button><button data-search-note>${icon('chat')} ملاحظة للوصول</button></div><div class="search-list-heading"><strong id="search-result-heading">أماكنك الأخيرة والمفضلة</strong><span id="search-result-hint"></span></div><div id="search-results-list" role="listbox" aria-label="اقتراحات الأماكن والشوارع والأحياء"></div><button type="button" class="secondary" data-search-retry hidden>أعد البحث</button><footer class="search-source">${searchSourceCredit()}</footer>`;
+ searchSheet.innerHTML=`<header class="search-header"><button class="icon-btn" data-search-close aria-label="إغلاق البحث">${icon('close')}</button><strong>إلى أين وجهتك؟</strong><span>مشوار</span></header><div class="search-route">${['pickup','destination'].map((id,i)=>`<div class="search-route-row"><span class="search-route-dot ${i?'end':''}"></span><label for="search-${id}">${i?'الوجهة':'نقطة الانطلاق'}<input id="search-${id}" data-search-address="${id}" role="combobox" aria-autocomplete="list" aria-controls="search-results-list" aria-expanded="true" autocomplete="off" enterkeyhint="search" placeholder="${i?'ابحث عن وجهتك':'ابحث عن نقطة الانطلاق'}" value="${esc((i?state.destination:pickupPoint)?.name||'')}"></label><button class="icon-btn" data-search-clear="${id}" aria-label="مسح نص ${i?'الوجهة':'الانطلاق'}">${icon('close')}</button></div>`).join('')}</div>${validPoint(pickupPoint)||validPoint(state.destination)?'<p class="feature-intro">الكتابة أو مسح النص هنا لا يغيّران نقاط الرحلة.</p>':''}<div class="search-actions"><button data-search-map>${icon('pin')} اختر على الخريطة</button><button data-search-location>${icon('target-locate')} موقعي الحالي</button><button data-search-note>${icon('chat')} ملاحظة للوصول</button></div><div class="search-list-heading"><strong id="search-result-heading">أماكنك الأخيرة والمفضلة</strong><span id="search-result-hint"></span></div><div id="search-results-list" role="listbox" aria-label="اقتراحات الأماكن والشوارع والأحياء"></div><button type="button" class="secondary" data-search-retry hidden>أعد البحث</button><footer class="search-source">${searchSourceCredit()}</footer>`;
  selectSearchField(target);
 }
 function selectSearchField(target){
@@ -65,8 +66,9 @@ drawSuggestions=function(){
  list.innerHTML=editor.visibleResults.length?editor.visibleResults.map((p,i)=>`<div class="search-result-row"><button role="option" aria-selected="false" data-search-select="${i}">${icon('pin')}<span><strong data-no-translate>${esc(p.name)}</strong><small><span data-no-translate>${esc(p.area||'')}</span> · ${p.distanceKm.toFixed(1)} كم</small></span></button><button class="favorite-address ${savedAddresses().some(f=>sameFavoritePlace(f,p))?'saved':''}" data-search-favorite="${i}" aria-label="حفظ ${esc(p.name)} في المفضلة">♡</button></div>`).join(''):editor.loading?`<div class="search-loading-skeleton" aria-hidden="true">${[1,2,3].map(()=>'<div class="search-result-row"><span class="mw-skeleton" style="height:12px;width:75%"></span></div>').join('')}</div>`:`<div class="search-empty">${icon('search')}<strong>${editor.error?'تعذر تحميل النتائج':query.length>=2?'جرّب اسمًا أو عنوانًا أوضح':'اكتب اسم مكان أو شارع أو حي'}</strong><p>${esc(editor.error||(query.length>=2?'بعض الأنشطة غير متوفرة في مصدر الخرائط الحالي. يمكنك تحديد مكانها بنفسك على الخريطة.':'ستظهر الاقتراحات هنا أثناء الكتابة.'))}</p></div>`;
 };
 searchSheet.addEventListener('focusin',e=>{const input=e.target.closest('[data-search-address]');if(input&&editor.target!==input.dataset.searchAddress){stopAddressSearch();selectedSearchTarget=input.dataset.searchAddress;editor.target=selectedSearchTarget;editor.results=[];editor.query=input.value;editor.error='';editor.loading=false;searchSheet.querySelectorAll('.search-route-row').forEach(row=>row.classList.toggle('focused',row.contains(input)));input.value.length>=2?scheduleAddressSearch(input.value):drawSuggestions()}});
-function invalidateSearchPoint(target){if(target==='pickup'){window.beginMishwarManualPickup?.();pickupPoint=null}else if(target==='destination')state.destination=null;else return;syncMapPoints();window.resetMishwarQuote?.()}
-searchSheet.addEventListener('input',e=>{if(e.target.matches('[data-search-address]')){invalidateSearchPoint(e.target.dataset.searchAddress);scheduleAddressSearch(e.target.value)}});
+// Search inputs are drafts. Only a selected result or a confirmed map/GPS
+// point replaces the route; typing or clearing text cannot erase a fare.
+searchSheet.addEventListener('input',e=>{if(e.target.matches('[data-search-address]'))scheduleAddressSearch(e.target.value)});
 searchSheet.addEventListener('keydown',e=>{
  if(e.key==='Escape'){e.preventDefault();closeAddressEditor({restoreFocus:true});return}
  if(e.key==='Tab'){
@@ -96,7 +98,7 @@ searchSheet.addEventListener('click',e=>{
   return;
  }
  if(b.hasAttribute('data-search-close')){closeAddressEditor({restoreFocus:true});return}
- if(b.dataset.searchClear){const input=$('#search-'+b.dataset.searchClear);input.value='';invalidateSearchPoint(b.dataset.searchClear);selectSearchField(b.dataset.searchClear);return}
+ if(b.dataset.searchClear){const input=$('#search-'+b.dataset.searchClear);input.value='';selectSearchField(b.dataset.searchClear);return}
  if(b.hasAttribute('data-search-map')){
   const target=editor.target,returnFocus=searchReturn,ticket=searchOwnerTicket;
   const values=Object.fromEntries(['pickup','destination'].map(id=>[id,$('#search-'+id).value]));

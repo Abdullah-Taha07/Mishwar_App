@@ -212,13 +212,13 @@ test('RIDER-014 same-name results at distinct nearby coordinates remain separate
  ]}));await h.search('Two entrances');assert.equal(h.editor.visibleResults.length,2);
 });
 
-for(const target of ['pickup','destination'])test('RIDER-014 editing '+target+' invalidates only that endpoint and immediately resets the quote',()=>{
+for(const target of ['pickup','destination'])test('RIDER-014 editing '+target+' is a search draft and keeps the confirmed route and fare',()=>{
  const h=harness();h.evaluate("pickupPoint={name:'Pickup',lat:24.7,lng:46.6};state.destination={name:'Destination',lat:24.71,lng:46.61};editor.target='"+target+"'");
  h.input(target,'Changed location');
- assert.equal(h.evaluate(target==='pickup'?'pickupPoint':'state.destination'),null);
- assert.ok(h.evaluate(target==='pickup'?'state.destination':'pickupPoint'));
- assert.equal(h.c.quoteResets,1);
- if(target==='pickup')assert.equal(h.c.manualChoices,1);
+ assert.equal(h.evaluate('pickupPoint.name'),'Pickup');
+ assert.equal(h.evaluate('state.destination.name'),'Destination');
+ assert.equal(h.c.quoteResets??0,0);
+ assert.equal(h.c.manualChoices??0,0);
 });
 
 test('RIDER-014 account reset prevents old searches and reverse lookups from repopulating memory caches',async()=>{
