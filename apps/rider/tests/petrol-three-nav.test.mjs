@@ -11,7 +11,9 @@ test('rider has three tabs, direct account access and its own scoped styles',()=
  assert.match(script,/mishwar-rider-account-shortcut/);assert.match(features,/window.MishwarOpenRiderMore=openDrawer/);assert.match(features,/window.MishwarOpenRiderSection=openSection/);
  assert.match(css,/\.mobile-nav\{display:flex!important;position:fixed!important/);
  assert.match(css,/safe-area-inset-bottom/);
- assert.match(css,/#drawer .drawer-links \[data-section="profile"\]/);
+ // The header shortcut is hidden on compact home screens; More must still expose the profile.
+ assert.match(features,/menuItems=\[\['profile'/);
+ assert.doesNotMatch(css,/#drawer .drawer-links \[data-section="profile"\]/);
 });
 test('rider balance is read from verified live session, not local or hardcoded zero',()=>{
  assert.match(live,/window\.mishwarRiderFinancialSnapshot=\(\)=>/);
