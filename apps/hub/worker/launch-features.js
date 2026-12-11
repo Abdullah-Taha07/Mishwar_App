@@ -64,7 +64,42 @@ export async function launchAction(env,role,owner,b,ctx){const action=String(b.a
  }
  if(action==='reservations'){if(role!=='rider')throw Error('حساب راكب مطلوب');return {schedulerConfigured:env.SCHEDULER_ENABLED==='true',items:(await env.DB.prepare('SELECT r.id,r.pickup_at,r.status,r.trip_id,r.error,q.pickup_json,q.destination_json,q.fare_halalas FROM reservations r JOIN ride_quotes q ON q.id=r.quote_id WHERE r.rider_id=? ORDER BY r.pickup_at DESC LIMIT 100').bind(owner).all()).results.map(x=>({...x,pickup:JSON.parse(x.pickup_json),destination:JSON.parse(x.destination_json),pickup_json:undefined,destination_json:undefined}))}}
  if(action==='reserve_cancel'){if(role!=='rider')throw Error('غير مسموح');const changed=await env.DB.prepare("UPDATE reservations SET status='cancelled',updated_at=? WHERE id=? AND rider_id=? AND status='scheduled'").bind(lfNow(),lfText(b.id,100),owner).run();if(!changed.meta?.changes)throw Error('الحجز بدأ توزيعه أو انتهى. ألغِ الرحلة من شاشتها إن كانت نشطة');await logEvent(env,role,'reservation_cancelled',owner,b.id);return {ok:true}}
- if(action==='reserve'){if(role!=='rider')throw Error('حساب راكب مطلوب');const pickupAt=Date.parse(b.pickupAt);if(!Number.isFinite(pickupAt)||pickupAt<Date.now()+30*60000||pickupAt>Date.now()+7*86400000)throw Error('اختر موعدًا بعد ٣٠ دقيقة وحتى ٧ أيام');if(env.SCHEDULER_ENABLED!=='true')throw Error('الحجز المسبق ظاهر لكنه ينتظر تفعيل المجدول؛ لن نحفظ حجزًا بوعد غير قابل للتنفيذ');await lfRate(env,owner,'reserve',4);const q=await env.DB.prepare('SELECT * FROM ride_quotes WHERE id=? AND rider_id=? AND expires_at>?').bind(lfText(b.quoteId,100),owner,lfNow()).first();if(!q||q.coupon||q.discount_halalas||await env.DB.prepare('SELECT quote_id FROM negotiated_quotes WHERE quote_id=?').bind(q.id).first())throw Error('احسب سعرًا تلقائيًا جديدًا دون قسيمة أو تفاوض للحجز المسبق');const active=await env.DB.prepare("SELECT COUNT(*) AS n FROM reservations WHERE rider_id=? AND status IN ('scheduled','dispatching')").bind(owner).first();if(active.n>=3)throw Error('الحد الأقصى ثلاثة حجوزات قادمة');const id=crypto.randomUUID(),quote=crypto.randomUUID(),at=lfNow();await env.DB.batch([env.DB.prepare('INSERT INTO ride_quotes(id,rider_id,pickup_json,destination_json,category,fare_halalas,discount_halalas,coupon,commission_bps,expires_at,route_json) VALUES(?,?,?,?,?,?,0,NULL,?,?,?)').bind(quote,owner,q.pickup_json,q.destination_json,q.category,q.fare_halalas,q.commission_bps,new Date(pickupAt+15*60000).toISOString(),q.route_json),env.DB.prepare('INSERT INTO quote_options(quote_id,stops_json,guest_name,business_note) SELECT ?,stops_json,guest_name,business_note FROM quote_options WHERE quote_id=?').bind(quote,q.id),env.DB.prepare('INSERT INTO reservations(id,rider_id,quote_id,pickup_at,dispatch_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').bind(id,owner,quote,new Date(pickupAt).toISOString(),new Date(pickupAt-10*60000).toISOString(),at,at)]);await logEvent(env,'rider','reservation_created',owner,id,{pickupAt:new Date(pickupAt).toISOString()});return {ok:true,id,pickupAt:new Date(pickupAt).toISOString(),fare:q.fare_halalas,method:'cash',notice:'محاولة توزيع قبل الموعد بعشر دقائق. لا يضمن الحجز وجود كابتن؛ يصلك تأكيد مستقل بعد القبول.'}}
+ if(action==='reserve'){
+  if(role!=='rider')throw Error('حساب راكب مطلوب');
+  const pickupAt=Date.parse(b.pickupAt),quoteId=lfText(b.quoteId,100);
+  if(!Number.isFinite(pickupAt)||!quoteId)throw Error('اختر موعدًا وعرض سعر صالحين');
+  const pickupIso=new Date(pickupAt).toISOString();
+  // A retry of the exact same confirmed offer and time returns its saved
+  // reservation, including after an interrupted response or a concurrent tap.
+  const id='res-'+await tokenHash(JSON.stringify(['reservation-v1',owner,quoteId,pickupIso]));
+  const existing=()=>env.DB.prepare('SELECT r.id,r.pickup_at,r.status,q.fare_halalas FROM reservations r JOIN ride_quotes q ON q.id=r.quote_id WHERE r.id=? AND r.rider_id=?').bind(id,owner).first();
+  const notice='محاولة توزيع قبل الموعد بعشر دقائق. لا يضمن الحجز وجود كابتن؛ يصلك تأكيد مستقل بعد القبول.';
+  const receipt=(row,replayed)=>({ok:true,id:row.id,pickupAt:row.pickup_at,fare:row.fare_halalas,method:'cash',status:row.status,replayed,notice});
+  const previous=await existing();
+  if(previous)return receipt(previous,true);
+  if(pickupAt<Date.now()+30*60000||pickupAt>Date.now()+7*86400000)throw Error('اختر موعدًا بعد ٣٠ دقيقة وحتى ٧ أيام');
+  if(env.SCHEDULER_ENABLED!=='true')throw Error('الحجز المسبق ظاهر لكنه ينتظر تفعيل المجدول؛ لن نحفظ حجزًا بوعد غير قابل للتنفيذ');
+  await lfRate(env,owner,'reserve',4);
+  const q=await env.DB.prepare('SELECT * FROM ride_quotes WHERE id=? AND rider_id=? AND expires_at>?').bind(quoteId,owner,lfNow()).first();
+  if(!q||q.coupon||q.discount_halalas||await env.DB.prepare('SELECT quote_id FROM negotiated_quotes WHERE quote_id=?').bind(q.id).first())throw Error('احسب سعرًا تلقائيًا جديدًا دون قسيمة أو تفاوض للحجز المسبق');
+  const active=await env.DB.prepare("SELECT COUNT(*) AS n FROM reservations WHERE rider_id=? AND status IN ('scheduled','dispatching')").bind(owner).first();
+  if(active.n>=3){const committed=await existing();if(committed)return receipt(committed,true);throw Error('الحد الأقصى ثلاثة حجوزات قادمة');}
+  const quote=crypto.randomUUID(),at=lfNow();
+  try{
+   await env.DB.batch([
+    env.DB.prepare('INSERT INTO ride_quotes(id,rider_id,pickup_json,destination_json,category,fare_halalas,discount_halalas,coupon,commission_bps,expires_at,route_json) VALUES(?,?,?,?,?,?,0,NULL,?,?,?)').bind(quote,owner,q.pickup_json,q.destination_json,q.category,q.fare_halalas,q.commission_bps,new Date(pickupAt+15*60000).toISOString(),q.route_json),
+    env.DB.prepare('INSERT INTO quote_options(quote_id,stops_json,guest_name,business_note) SELECT ?,stops_json,guest_name,business_note FROM quote_options WHERE quote_id=?').bind(quote,q.id),
+    env.DB.prepare('INSERT INTO reservations(id,rider_id,quote_id,pickup_at,dispatch_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').bind(id,owner,quote,pickupIso,new Date(pickupAt-10*60000).toISOString(),at,at)
+   ]);
+  }catch(error){
+   const committed=await existing();
+   if(committed)return receipt(committed,true);
+   throw error;
+  }
+  await logEvent(env,'rider','reservation_created',owner,id,{pickupAt:pickupIso});
+  return receipt({id,pickup_at:pickupIso,fare_halalas:q.fare_halalas,status:'scheduled'},false);
+ }
+
  if(action==='case_create'){
   const description=lfText(b.description,2000),kind=b.kind,requestId=clientRequestId(b),tripId=lfText(b.tripId,100)||null;
   if(!['lost_item','fare','driver_behavior','technical','other'].includes(kind)||description.length<10)throw Error('اختر نوع الطلب واكتب ١٠ أحرف على الأقل');

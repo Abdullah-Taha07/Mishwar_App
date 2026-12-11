@@ -27,3 +27,23 @@ test('shared tracking endpoint requires a rider bridge key and returns only the 
   assert.equal(response.status,200);
   assert.equal((await response.json()).driver,'كابتن');
 });
+
+test('repeated reservation of the same quote and time returns one durable booking and fare',async t=>{
+ const e=fixture();t.after(()=>e.db.close());e.SCHEDULER_ENABLED='true';
+ const owner='rider:qa',quoteId='q-reservation-replay';
+ e.db.prepare('INSERT INTO ride_quotes VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(quoteId,owner,JSON.stringify(point),JSON.stringify(point),'economy',2000,0,null,1000,'2030-01-01','{}');
+ const pickupAt=new Date(Date.now()+3600000).toISOString(),body={quoteId,pickupAt};
+ const [a,b]=await Promise.all([action(e,'rider',owner,'reserve',body),action(e,'rider',owner,'reserve',body)]);
+ assert.equal(a.id,b.id);
+ assert.deepEqual([a.replayed,b.replayed].sort(),[false,true]);
+ assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,1);
+ assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM ride_quotes').get().n,2,'losing batch does not leak a quote');
+ e.db.prepare("UPDATE ride_quotes SET expires_at='2020-01-01',fare_halalas=9999 WHERE id=?").run(quoteId);
+ const replay=await action(e,'rider',owner,'reserve',{quoteId,pickupAt:pickupAt.replace('Z','+00:00')});
+ assert.equal(replay.id,a.id);
+ assert.equal(replay.fare,2000);
+ await action(e,'rider',owner,'reserve_cancel',{id:a.id});
+ assert.equal((await action(e,'rider',owner,'reserve',body)).status,'cancelled','a response retry must not restore a cancelled reservation');
+ await assert.rejects(action(e,'rider','rider:other','reserve',body));
+ assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,1);
+});
