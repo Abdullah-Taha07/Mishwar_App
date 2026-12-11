@@ -24,10 +24,11 @@
     let draft = null;
     const clear = () => {draft=null;};
     const result = (message, navigation=null) => Object.freeze({draft:view(draft),message,navigation});
+    const newDraft = () => ({id:'draft-'+(++sequence),destination:null,day:null,hour:null,minute:0,period:null,now:false});
     function nextQuestion(){
-      if(!draft.destination)return 'ما وجهتك؟ في هذه التجربة يمكنك قول «المطار».';
+      if(!draft.destination)return 'ما وجهتك؟ قل مثلًا «الوجهة محطة المترو».';
       if(draft.now)return 'المسودة للانطلاق الآن. اختر الوجهة من البحث، ولم يُرسل أي طلب حجز.';
-      if(!draft.day)return 'متى تبي مشوار المطار؟ اليوم أم غدًا؟';
+      if(!draft.day)return 'متى تبي تنطلق؟ الحين أو في موعد لاحق؟';
       if(draft.hour === null)return 'الساعة كم؟';
       if(!draft.period)return 'الساعة ' + draft.hour + ' صباحًا أم مساءً؟';
       return 'المسودة جاهزة للمراجعة. لم يُرسل أي طلب حجز.';
@@ -49,6 +50,18 @@
         return result('لم أغيّر الوجهة. اذكر الوجهة المطلوبة بوضوح.');
       if(/(?:^|\s)(?:الغ|الغي|احذف|ادفع|حول|غير كلمة)(?=\s|$)/.test(text))
         return result('هذا الحوار يُعد مسودة الرحلة فقط، ولا يغيّر حسابك أو ينفذ عمليات.');
+      const explicitDestination=value.trim().match(/^(?:(?:الوجه[هة]|(?:غيّ?ر|عدّ?ل) الوجه[هة](?: (?:إلى|الى|إلي|الي))?|(?:خلّ?ي|خل) الوجه[هة])(?:\s*[:：]\s*|\s+))(.+)$/u);
+      if(explicitDestination){
+        const label=explicitDestination[1].trim().replace(/ +/g,' ');
+        const words=normalize(label);
+        if(label.length<2||label.length>100||!/^\p{L}[\p{L}\p{M}\p{N} -]*$/u.test(label))
+          return result('اذكر اسم مكان واضحًا مثل «الوجهة محطة المترو». لم أغيّر المسودة.');
+        if(/(?:^| )(?:بكر[هةاى]|غدا?|اليوم|الان|الحين|دلوقتي|الساع[هة]|صباحا|مساء|مساءا|احجز|ادفع|الغي|اكد)(?: |$)/.test(words))
+          return result('اذكر الوجهة وحدها أولًا، ثم قل متى تبي تنطلق. لم أغيّر المسودة.');
+        if(!draft)draft=newDraft();
+        draft.destination=label;
+        return result(nextQuestion());
+      }
       const destination=/(?:^|\s)(?:(?:ال)?مطار|للمطار|بالمطار)(?=\s|$)/.test(text)?'المطار':null;
       const day=/(?:^|\s)بعد (?:بكر[هةاى]|غدا?)(?=\s|$)/.test(text)?'dayAfterTomorrow':
         /(?:^|\s)(?:بكر[هةاى]|غدا?)(?=\s|$)/.test(text)?'tomorrow':
@@ -74,7 +87,7 @@
       if(asksNow&&(day||time||period))return result('هل تبي تنطلق الآن أم في الموعد المذكور؟ لم أغيّر المسودة.');
       if(!destination&&!day&&!time&&!period&&!asksNow)
         return result(draft?nextQuestion():'جرّب «أبغى أروح المطار بكرة الساعة ٧».');
-      if(!draft)draft={id:'draft-'+(++sequence),destination:null,day:null,hour:null,minute:0,period:null,now:false};
+      if(!draft)draft=newDraft();
       if(destination)draft.destination=destination;
       if(asksNow){
         Object.assign(draft,{now:true,day:null,hour:null,minute:0,period:null});

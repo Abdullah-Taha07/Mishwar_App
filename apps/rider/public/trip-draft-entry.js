@@ -141,7 +141,7 @@
     dialog.addEventListener('cancel',stopVoice);
     dialog.addEventListener('mishwar-stop-voice',stopVoice);
     dialog.showModal();
-    draw(interaction.snapshot(),'مثال: المطار بكرة الساعة ٧.');
+    draw(interaction.snapshot(),'مثال: «الوجهة محطة المترو»، وبعدها «الحين».');
     input.focus();
   }
   document.addEventListener('click',event=>{

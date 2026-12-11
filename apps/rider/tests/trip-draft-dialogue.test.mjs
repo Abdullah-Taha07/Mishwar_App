@@ -215,3 +215,18 @@ test('immediate Arabic ride draft stays unbooked and switches safely to or from 
     assert.equal(engine.submit('بكرة').draft.readyForReview,false);
   }
 });
+
+test('explicit custom Arabic destination can change without losing the draft timing',()=>{
+  const engine=sandbox().MishwarTripDraftDialogue.create();
+  const first=engine.submit('الوجهة: محطة مركز الملك عبدالله المالي');
+  assert.equal(first.draft.destination,'محطة مركز الملك عبدالله المالي');
+  assert.match(first.message,/متى تبي تنطلق/);
+  const immediate=engine.submit('الحين');
+  const changed=engine.submit('غيّر الوجهة إلى حي العارض');
+  assert.equal(changed.draft.id,immediate.draft.id);
+  assert.equal(changed.draft.timeLabel,'الآن');
+  assert.equal(changed.draft.destination,'حي العارض');
+  assert.match(engine.submit('الوجهة المترو بكرة').message,/الوجهة وحدها/);
+  assert.equal(engine.submit('الوجهة: <قيمة>').draft.destination,'حي العارض');
+  assert.equal(engine.submit('الوجهة '+ 'ا'.repeat(101)).draft.destination,'حي العارض');
+});
