@@ -1,3 +1,4 @@
+import {configuredHub} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -42,6 +43,10 @@ function sameOrigin(req) {
 }
 
 export default async function handler(req, res) {
+  const hub = configuredHub({role: "admin", host: req.headers.host, env: process.env});
+  if (process.env.VERCEL === "1" && (!hub || !process.env.ADMIN_SERVICE_KEY)) {
+    return json(res, 503, {error: "خادم الإدارة غير متصل بهذه النسخة."});
+  }
   if (!secretReady()) return json(res, 503, { error: "إعداد دخول الإدارة غير مكتمل على Vercel." });
   const action = String(req.query?.action || "");
   if (req.method === "GET" && action === "session") {
@@ -55,9 +60,9 @@ export default async function handler(req, res) {
     const success=safeEqual(password, process.env.ADMIN_LOGIN_PASSWORD);
     // Preserve the owner's existing password/cookie protocol. Use the durable Worker
     // limiter when the operational bridge is configured, as it is for protected APIs.
-    if(process.env.HUB_URL && process.env.ADMIN_SERVICE_KEY){
+    if(hub && process.env.ADMIN_SERVICE_KEY){
       try{
-        const auditResponse=await fetch(process.env.HUB_URL.replace(/\/+$/,'')+'/internal/administration/staff-auth/owner-attempt',{method:'POST',headers:{'Content-Type':'application/json','x-mishwar-key':process.env.ADMIN_SERVICE_KEY},body:JSON.stringify({success,source:String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0]}),signal:AbortSignal.timeout(10000)});
+        const auditResponse=await fetch(hub+'/internal/administration/staff-auth/owner-attempt',{method:'POST',headers:{'Content-Type':'application/json','x-mishwar-key':process.env.ADMIN_SERVICE_KEY},body:JSON.stringify({success,source:String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0]}),redirect: "error", signal:AbortSignal.timeout(10000)});
         if(!auditResponse.ok)return json(res,auditResponse.status===429?429:503,{error:'تعذر اعتماد محاولة الدخول؛ أعد المحاولة لاحقًا.'});
       }catch{return json(res,503,{error:'تعذر التحقق الأمني؛ أعد المحاولة لاحقًا.'});}
     }

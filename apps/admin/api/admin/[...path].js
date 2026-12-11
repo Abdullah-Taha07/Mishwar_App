@@ -1,3 +1,4 @@
+import {configuredHub} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -32,7 +33,7 @@ export default async function handler(req, res) {
   if (req.method === "POST" && req.headers.origin !== `https://${req.headers.host}`) {
     return res.status(403).end();
   }
-  const hub = (process.env.HUB_URL || "").replace(/\/+$/, "");
+  const hub = configuredHub({role: "admin", host: req.headers.host, env: process.env});
   const serviceKey = process.env.ADMIN_SERVICE_KEY || "";
   if (!hub || !serviceKey) {
     res.status(503).setHeader("Content-Type", "application/json; charset=utf-8");
@@ -62,7 +63,7 @@ export default async function handler(req, res) {
       method: req.method,
       headers,
       ...(body === undefined ? {} : { body, duplex: "half" }),
-      signal: AbortSignal.timeout(25000),
+      redirect: "error", signal: AbortSignal.timeout(25000),
     });
     res.statusCode = upstream.status;
     upstream.headers.forEach((value, key) => {
