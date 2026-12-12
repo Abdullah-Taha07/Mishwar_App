@@ -215,7 +215,7 @@ function liveHarness(fetcher,{full=false}={}){
   context.applyAuth({authenticated:true,phoneVerified:true,accountKey:A},context.beginAuthRead());
   Object.assign(h.c,{accountContext:context,profile:{name:'Local rider',phone:'+966500000001'},$:h.c.document.querySelector});
   if(full){
-    Object.assign(h.c,{state:{stage:'home',destination:null,tier:'economy'},pickupPoint:null,searchNote:'',timer:null,render(){},setStage(){},getDemoFare:()=>({price:24}),esc:String,icon:()=>'',toast(){},closeAddressEditor(){},drawMishwarRoute(){},matchMedia:()=>({matches:false,addEventListener(){}}),queueMicrotask,sectionModal(){},fitLocations(){},setRiderRatings(){}});
+    Object.assign(h.c,{state:{stage:'home',destination:null,tier:'economy'},pickupPoint:null,searchNote:'',timer:null,render(){},setStage(){},getDemoFare:()=>({price:24}),esc:String,icon:()=>'',carArt:()=>'',toast(){},closeAddressEditor(){},drawMishwarRoute(){},matchMedia:()=>({matches:false,addEventListener(){}}),queueMicrotask,sectionModal(){},fitLocations(){},setRiderRatings(){}});
     vm.runInContext(file('live-booking.js'),h.c);
   }else{
     const source=file('live-booking.js'),start=source.indexOf('let trackingRead=null;'),end=source.indexOf('function resumeTracking()');
@@ -327,4 +327,35 @@ test('disconnect during animation shows the last measured coordinates, not an in
   assert.equal(h.markers[0].opacity,.5);
   await h.time.advance(800);
   assert.equal(h.markers[0].point.lat,lastFix.lat);
+});
+
+
+test('a status read started before booking cannot replace the newly confirmed trip',async()=>{
+  const staleRead=deferred(),accepted=deferred();
+  const pickup={name:'Test pickup',lat:24.7,lng:46.6};
+  const destination={name:'Test destination',lat:24.71,lng:46.61};
+  const trip={id:'trip-confirmed-by-server',status:'matching',method:'cash',created_at:'2026-11-16T09:00:00.000Z',pickup,destination};
+  const h=liveHarness((h,body,n)=>{
+    if(body.action==='live_quote')return response({accountKey:A,id:'fixture-quote',expiresAt:new Date(h.time.now+60000).toISOString(),payable:1500});
+    if(body.action==='live_book')return accepted.promise;
+    if(n===1)return response(liveData());
+    if(body.action==='live_watch')return staleRead.promise;
+    return response({...liveData(),trip});
+  },{full:true});
+  await flush();
+  h.c.pickupPoint=pickup;h.c.state.destination=destination;h.c.state.stage='select';
+  await h.c.getMishwarBookingQuote();
+  const prior=h.c.refreshMishwarTrip();await flush();
+  const submitted=h.c.requestLocalRide();await flush();
+  assert.equal(h.calls.find(({body})=>body.action==='live_watch').options.signal.aborted,true);
+  const duplicate=h.c.requestLocalRide();await duplicate;
+  accepted.resolve(response({accountKey:A,trip}));await submitted;
+  staleRead.resolve(response({...liveData(),recentTrip:{...trip,id:'stale-history',status:'completed'}}));
+  assert.equal(await prior,false);
+  await flush();
+  assert.equal(h.c.state.stage,'matching');
+  assert.equal(h.node('#map-status-text').textContent,'بانتظار قبول الكابتن');
+  assert.equal(h.calls.filter(({body})=>body.action==='live_book').length,1);
+  assert.equal(await h.c.refreshMishwarTrip(true),true);
+  assert.equal(h.calls.at(-1).body.tripId,trip.id);
 });
