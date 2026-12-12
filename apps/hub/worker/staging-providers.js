@@ -18,9 +18,15 @@ export function isIsolatedStage(env, request) {
   return env.MISHWAR_STAGING === '1' || (request && STAGING_HOSTS.has(new URL(request.url).hostname));
 }
 
+function dedicatedStageKey(value) {
+  return typeof value === 'string' && value.length >= 32 ? value : undefined;
+}
+
 export function isolatedStageBindings(env) {
   const result = {
     ...env,
+    RIDER_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_RIDER_KEY),
+    ADMIN_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_ADMIN_KEY),
     TOMTOM_ENABLED: 'false', MOYASAR_ENABLED: 'false', APPLE_PAY_ENABLED: 'false',
     SCHEDULER_ENABLED: 'false', NATIVE_PUSH_ENABLED: 'false',
   };

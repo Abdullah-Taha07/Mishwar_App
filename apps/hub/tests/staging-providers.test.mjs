@@ -14,10 +14,12 @@ test('the exact stage and deployment marker retain service bindings but discard 
     GOOGLE_MAPS_BROWSER_KEY: 'fixture', TOMTOM_MAPS_BROWSER_KEY: 'fixture', ABLY_API_KEY: 'fixture',
     VAPID_PRIVATE_JWK: 'fixture', FCM_SERVICE_ACCOUNT_JSON: 'fixture', NATIVE_PUSH_ENABLED: 'true',
     MOYASAR_ENABLED: 'true', TOMTOM_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', SCHEDULER_ENABLED: 'true'};
-  const stageEnv = isolatedStageBindings(env);
+  const stageEnv = isolatedStageBindings({...env,MISHWAR_STAGING_RIDER_KEY:'r'.repeat(48),MISHWAR_STAGING_ADMIN_KEY:'a'.repeat(48)});
   assert.equal(stageEnv.DB, db);
-  assert.equal(stageEnv.RIDER_SERVICE_KEY, env.RIDER_SERVICE_KEY);
-  assert.equal(stageEnv.ADMIN_SERVICE_KEY, env.ADMIN_SERVICE_KEY);
+  assert.equal(stageEnv.RIDER_SERVICE_KEY, 'r'.repeat(48));
+  assert.equal(stageEnv.ADMIN_SERVICE_KEY, 'a'.repeat(48));
+  assert.equal(isolatedStageBindings(env).RIDER_SERVICE_KEY, undefined);
+  assert.equal(isolatedStageBindings(env).ADMIN_SERVICE_KEY, undefined);
   for (const key of Object.keys(env).filter(key => !['DB','ADMIN_SERVICE_KEY','RIDER_SERVICE_KEY'].includes(key))) {
     assert.equal(stageEnv[key], key.endsWith('_ENABLED') ? 'false' : undefined, key);
     assert.ok(env[key], key);
@@ -43,11 +45,11 @@ test('real stage dispatch refuses payment callbacks and background schedules bef
 test('staging service-status reports inherited native-push and payment flags inactive', async t => {
   const env = makeEnv();
   t.after(() => env.db.close());
-  const key = 'synthetic-stage-service-key';
+  const key = 'r'.repeat(48);
   const response = await worker.fetch(new Request(stage + '/internal/services', {
     headers: {'x-mishwar-key': key},
   }), {
-    ...env, RIDER_SERVICE_KEY: key, NATIVE_PUSH_ENABLED: 'true', FCM_SERVICE_ACCOUNT_JSON: 'fixture',
+    ...env, MISHWAR_STAGING_RIDER_KEY: key, NATIVE_PUSH_ENABLED: 'true', FCM_SERVICE_ACCOUNT_JSON: 'fixture',
     MOYASAR_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_live_fixture',
     MOYASAR_PUBLIC_KEY: 'pk_live_fixture',
   }, {});
