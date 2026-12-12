@@ -19,15 +19,32 @@ function haltDriverForAuthorization(status){
 async function api(payload,options={}){
   if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
   const r=await fetch('/api/driver',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),...(options.signal?{signal:options.signal}:{})});
+  if(options.signal?.aborted)throw options.signal.reason;
   if(r.status===401||r.status===403){haltDriverForAuthorization(r.status);throw Error('انتهت الجلسة أو لم يعد الحساب مخولًا. سجّل الدخول من جديد.');}
   let d;
   try{d=await r.json()}catch{throw Error('استجابة الخادم ليست JSON صالحة.');}
+  if(options.signal?.aborted)throw options.signal.reason;
   if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
   if(!r.ok)throw Error(d.error||'تعذر تنفيذ العملية');
   return d;
 }
 let lastFullSync=0,changeRevision=0,refreshQueued=false,availabilitySaving=false;
-async function refresh(force=false){if(captainAuthBlocked)return;if(polling||busy){if(force)refreshQueued=true;return}polling=true;const revision=changeRevision;try{const full=force||!data||Date.now()-lastFullSync>15000;const next=await api({action:full?'session':'watch'});if(revision!==changeRevision)return;if(full){data={...next,walletBalance:next.wallet.balance};lastFullSync=Date.now()}else{const changed=data.current?.id!==next.current?.id||data.current?.status!==next.current?.status||data.wallet.balance!==next.walletBalance;data={...data,...next,wallet:{...data.wallet,balance:next.walletBalance}};if(changed){lastFullSync=0;window.invalidateDriverHistory?.()}}window.syncCaptainGPS?.();window.syncDriverOffers?.(data.requests);window.updateCaptainLiveMap?.(data.current);const nextView=JSON.stringify({...data,current:data.current?Object.fromEntries(Object.entries(data.current).filter(([k])=>!k.startsWith('driver_'))):null});if(nextView!==lastView){lastView=nextView;if(window.mishwarIsDraggingSheet?.())window.mishwarDriverRenderPending=true;else render()}}catch(e){if(!captainAuthBlocked&&navigator.onLine)toast(e.message)}finally{polling=false;if(refreshQueued&&!busy){refreshQueued=false;queueMicrotask(()=>refresh(true))}}}
+// Bound status reads only. Captain actions are sent once and are never
+// replayed as a side effect of a slow or disconnected status connection.
+async function readDriverStatus(action){
+ const controller=new AbortController();
+ let timer;
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{
+   const error=Error('تأخر تحديث الطلبات. سنحاول جلب الحالة مرة أخرى.');
+   error.name='TimeoutError';reject(error);controller.abort(error);
+  },10000);
+ });
+ try{return await Promise.race([api({action},{signal:controller.signal}),deadline]);}
+ finally{clearTimeout(timer);}
+}
+
+async function refresh(force=false){if(captainAuthBlocked)return;if(polling||busy){if(force)refreshQueued=true;return}polling=true;const revision=changeRevision;try{const full=force||!data||Date.now()-lastFullSync>15000;const next=await readDriverStatus(full?'session':'watch');if(revision!==changeRevision)return;if(full){data={...next,walletBalance:next.wallet.balance};lastFullSync=Date.now()}else{const changed=data.current?.id!==next.current?.id||data.current?.status!==next.current?.status||data.wallet.balance!==next.walletBalance;data={...data,...next,wallet:{...data.wallet,balance:next.walletBalance}};if(changed){lastFullSync=0;window.invalidateDriverHistory?.()}}window.syncCaptainGPS?.();window.syncDriverOffers?.(data.requests);window.updateCaptainLiveMap?.(data.current);const nextView=JSON.stringify({...data,current:data.current?Object.fromEntries(Object.entries(data.current).filter(([k])=>!k.startsWith('driver_'))):null});if(nextView!==lastView){lastView=nextView;if(window.mishwarIsDraggingSheet?.())window.mishwarDriverRenderPending=true;else render()}}catch(e){if(!captainAuthBlocked&&navigator.onLine)toast(e.message)}finally{polling=false;if(refreshQueued&&!busy){refreshQueued=false;queueMicrotask(()=>refresh(true))}}}
 async function change(payload){if(captainAuthBlocked||busy)return;busy=true;changeRevision++;try{
  const result=await api(payload);if(payload.action==='available'&&data){data.available=result.available===true;window.syncCaptainGPS?.();render();}
  lastFullSync=0;window.invalidateDriverHistory?.();toast(payload.action==='available'?(result.available?'أنت متاح الآن لاستقبال الطلبات':'تم إيقاف استقبال الطلبات'):'تم تحديث البيانات');
