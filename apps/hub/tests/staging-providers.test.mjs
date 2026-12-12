@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker/index.js';
+import {isIsolatedStage, isolatedStageBindings} from '../worker/staging-providers.js';
+
+const stage = 'https://mishwar-api-staging.abduuallah3.workers.dev';
+const production = 'https://mishwar-api.abduuallah3.workers.dev';
+
+test('the exact stage and deployment marker retain service bindings but discard provider settings', () => {
+  const db = {};
+  const env = {DB: db, RIDER_SERVICE_KEY: 'fixture', ADMIN_SERVICE_KEY: 'fixture', AUTHENTICA_API_KEY: 'fixture',
+    TWILIO_AUTH_TOKEN: 'fixture', RESEND_API_KEY: 'fixture', MOYASAR_SECRET_KEY: 'fixture',
+    GOOGLE_MAPS_BROWSER_KEY: 'fixture', TOMTOM_MAPS_BROWSER_KEY: 'fixture', ABLY_API_KEY: 'fixture',
+    VAPID_PRIVATE_JWK: 'fixture', TOMTOM_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', SCHEDULER_ENABLED: 'true'};
+  const stageEnv = isolatedStageBindings(env);
+  assert.equal(stageEnv.DB, db);
+  assert.equal(stageEnv.RIDER_SERVICE_KEY, env.RIDER_SERVICE_KEY);
+  assert.equal(stageEnv.ADMIN_SERVICE_KEY, env.ADMIN_SERVICE_KEY);
+  for (const key of Object.keys(env).filter(key => !['DB','ADMIN_SERVICE_KEY','RIDER_SERVICE_KEY'].includes(key))) {
+    assert.equal(stageEnv[key], key.endsWith('_ENABLED') ? 'false' : undefined, key);
+    assert.ok(env[key], key);
+  }
+  assert.equal(isIsolatedStage(env, new Request(stage)), true);
+  assert.equal(isIsolatedStage(env, new Request(production)), false);
+  assert.equal(isIsolatedStage(env, new Request(stage + '.example.test')), false);
+  assert.equal(isIsolatedStage({MISHWAR_STAGING:'1'}), true);
+});
+
+test('real stage dispatch refuses payment callbacks and background schedules before accessing storage', async () => {
+  let storageCalls = 0;
+  const guarded = {MOYASAR_SECRET_KEY:'fixture', SCHEDULER_ENABLED:'true',
+    DB:{prepare(){storageCalls++; throw Error('storage touched')}}};
+  const r = await worker.fetch(new Request(stage + '/api/payments/moyasar-webhook', {method:'POST'}), guarded, {});
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error, /المدفوعات غير مفعّلة/);
+  await worker.scheduled({}, {...guarded, MISHWAR_STAGING:'1'}, {});
+  assert.equal(storageCalls,0);
+  assert.equal(guarded.MOYASAR_SECRET_KEY,'fixture');
+});

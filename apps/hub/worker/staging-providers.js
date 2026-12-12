@@ -1,0 +1,27 @@
+// The stage can run trip flows with test identities, but must not send real
+// verification messages or use commercial integrations inherited from hosting.
+const STAGING_HOSTS = new Set([
+  'mishwar-api-staging.abduuallah3.workers.dev',
+  'mishwar-captain-staging.vercel.app',
+]);
+const PROVIDER_BINDINGS = [
+  'AUTHENTICA_API_KEY', 'AUTHENTICA_TEMPLATE_ID',
+  'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_PROXY_SERVICE_SID',
+  'RESEND_API_KEY', 'MISHWAR_EMAIL_FROM',
+  'MOYASAR_PUBLIC_KEY', 'MOYASAR_SECRET_KEY', 'MOYASAR_WEBHOOK_SECRET',
+  'GOOGLE_MAPS_BROWSER_KEY', 'TOMTOM_API_KEY', 'TOMTOM_MAPS_BROWSER_KEY',
+  'ABLY_API_KEY', 'VAPID_PRIVATE_JWK', 'VAPID_PUBLIC_KEY', 'VAPID_SUBJECT',
+];
+
+export function isIsolatedStage(env, request) {
+  return env.MISHWAR_STAGING === '1' || (request && STAGING_HOSTS.has(new URL(request.url).hostname));
+}
+
+export function isolatedStageBindings(env) {
+  const result = {
+    ...env,
+    TOMTOM_ENABLED: 'false', APPLE_PAY_ENABLED: 'false', SCHEDULER_ENABLED: 'false',
+  };
+  for (const key of PROVIDER_BINDINGS) delete result[key];
+  return result;
+}

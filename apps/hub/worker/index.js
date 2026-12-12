@@ -1,3 +1,4 @@
+import {isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
 import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
 import {acquireMaintenanceScope,maintenanceReply,maintenanceSnapshot} from './maintenance.js';
 import {staffAuth,authenticateStaff,guardStaff,securityAdmin,audit as staffAudit,reply as staffReply} from './staff-security.js';
@@ -305,8 +306,11 @@ export default {
     async fetch(request,env,ctx){
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
+        const isolatedStage=isIsolatedStage(env,request);
+        if(isolatedStage)env=isolatedStageBindings(env);
         if(publicApi&&request.method==='OPTIONS')return apiPreflight(request,env);
         if(publicApi&&request.headers.has('origin')&&!allowedApiOrigin(request,env))return new Response(JSON.stringify({error:'غير مسموح'}),{status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store',Vary:'Origin'}});
+        if(isolatedStage&&path==='/api/payments/moyasar-webhook')return withApiCors(json({error:'المدفوعات غير مفعّلة في بيئة الاختبار.'},503),request,env);
         // These exact paths do not authenticate, write metrics, or run jobs.
         if(path==='/api/maintenance'&&request.method==='GET'){
             try{const state=await maintenanceSnapshot(env.DB);return withApiCors(json({ready:state.mode==='open',mode:state.mode},state.mode==='open'?200:503),request,env)}
@@ -343,7 +347,7 @@ export default {
         }
     },
     async scheduled(_event,env,ctx){
-        if(env.SCHEDULER_ENABLED!=='true')return;
+        if(isIsolatedStage(env)||env.SCHEDULER_ENABLED!=='true')return;
         let scope;
         try{scope=await acquireMaintenanceScope(env,ctx,'scheduled');await runPlatformJobs(scope.env,scope.ctx)}
         catch(error){if(error?.code!=='MAINTENANCE_UNAVAILABLE')throw error}
