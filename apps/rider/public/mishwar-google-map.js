@@ -87,7 +87,7 @@
     };
     if (!captainPin) captainPin = new globalThis.google.maps.Circle({map:googleMap,...options});
     else captainPin.setOptions(options);
-    const label = point.live ? 'موقع الكابتن المباشر' : 'آخر موقع — الاتصال غير حديث';
+    const label = window.MishwarTracking?.locationLabel?.(point) ?? (point.live ? 'موقع الكابتن المباشر' : 'آخر موقع للكابتن');
     if (captainStatus.textContent !== label) captainStatus.textContent = label;
   }
   if (rider) window.addEventListener('mishwar-captain-tracking-changed', syncCaptain);

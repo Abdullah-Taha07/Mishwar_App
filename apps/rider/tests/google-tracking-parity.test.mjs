@@ -85,7 +85,7 @@ test('Google overlay keeps the accepted captain position and shares Leaflet fres
   h.emit('mishwar-trip-updated', {...original, driverLocation: {...original.driverLocation, lat: 24.72}});
   assert.equal(h.live().options.center.lat, 24.71, 'conflicting equal-time location is ignored');
   h.c.navigator.onLine = false; h.emit('offline');
-  assert.match(h.elements.get('mishwar-google-captain-status').textContent, /آخر موقع/);
+  assert.equal(h.elements.get('mishwar-google-captain-status').textContent, 'آخر موقع للكابتن: 18:00 بتوقيت الرياض');
   h.c.navigator.onLine = true; h.emit('online');
   h.emit('mishwar-trip-updated', original);
   assert.match(h.elements.get('mishwar-google-captain-status').textContent, /آخر موقع/);

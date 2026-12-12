@@ -123,7 +123,7 @@ test('captain marker becomes stale by age and never automatically follows stale 
   assert.equal(h.node('.captain-location-state').textContent,'موقع الكابتن المباشر');
   const follows=h.pans.filter(p=>p.kind==='follow').length;
   await h.time.advance(120000);
-  assert.equal(h.node('.captain-location-state').textContent,'آخر موقع — الاتصال غير حديث');
+  assert.equal(h.node('.captain-location-state').textContent,'آخر موقع للكابتن: 12:00 بتوقيت الرياض');
   assert.equal(h.markers[0].element.classList.contains('location-stale'),true);
   h.c.MishwarTracking.update(h.trip({driverLocation:{lat:24.8,lng:46.7,at:new Date(h.time.now-120000).toISOString(),fresh:true}}));
   h.node('.captain-follow').onclick();
@@ -311,4 +311,20 @@ test('a server-rejected rider cancellation surfaces its error and normal trackin
   old.resolve(response({...liveData(),recentTrip:{...trip,status:'cancelled'}}));
   await flush();
   assert.equal(h.node('#map-status-text').textContent,'الكابتن في الطريق إليك');
+});
+
+
+test('disconnect during animation shows the last measured coordinates, not an in-between frame',async()=>{
+  const h=captainHarness();const first=h.trip();h.c.MishwarTracking.update(first);
+  await h.time.advance(1000);
+  const lastFix={...first.driverLocation,lat:24.7055,at:new Date(h.time.now).toISOString()};
+  h.c.MishwarTracking.update({...first,driverLocation:lastFix});
+  await h.time.advance(250);
+  assert.ok(h.markers[0].point.lat>first.driverLocation.lat&&h.markers[0].point.lat<lastFix.lat);
+  h.c.navigator.onLine=false;h.emit('offline');
+  assert.equal(h.markers[0].point.lat,lastFix.lat);
+  assert.equal(h.c.MishwarTracking.currentLocation().at,lastFix.at);
+  assert.equal(h.markers[0].opacity,.5);
+  await h.time.advance(800);
+  assert.equal(h.markers[0].point.lat,lastFix.lat);
 });
