@@ -1,4 +1,4 @@
-import {configuredHub} from "../../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     return res.status(403).end();
   }
   const hub = configuredHub({role: "admin", host: req.headers.host, env: process.env});
-  const serviceKey = process.env.ADMIN_SERVICE_KEY || "";
+  const serviceKey = configuredServiceKey({role: "admin", env: process.env});
   if (!hub || !serviceKey) {
     res.status(503).setHeader("Content-Type", "application/json; charset=utf-8");
     return res.end(JSON.stringify({ error: "اتصال الإدارة بالخادم المركزي غير مهيأ." }));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {configuredHub} from "../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey} from "../../vercel-hub-policy.mjs";
 import rider from "../../rider/api/[...path].js";
 import admin from "../api/admin/[...path].js";
 import owner from "../api/admin-auth/[action].js";
@@ -9,6 +9,10 @@ import staff from "../api/admin-auth/staff.js";
 const prod = "https://mishwar-api.abduuallah3.workers.dev";
 const stage = "https://mishwar-api-staging.abduuallah3.workers.dev";
 const hosts = {rider:"mishwar-rider.vercel.app",admin:"mishwar-admin-gamma.vercel.app"};
+
+const trialHosts = {rider:"mishwar-rider-staging.vercel.app",admin:"mishwar-admin-staging.vercel.app"};
+const stageKeys = {rider:"MISHWAR_STAGING_RIDER_KEY",admin:"MISHWAR_STAGING_ADMIN_KEY"};
+const acceptedKey = "s".repeat(48);
 
 test("selects only the independently named Worker for staging", () => {
   for (const [role, host] of Object.entries(hosts)) {
@@ -19,8 +23,12 @@ test("selects only the independently named Worker for staging", () => {
     assert.equal(route("preview.example.test",{MISHWAR_STAGING:"1"}),"");
     assert.equal(route(host,{MISHWAR_STAGING:"1",HUB_URL:stage}),"");
     assert.equal(route("preview.example.test",{HUB_URL:stage}),"");
-    assert.equal(route("preview.example.test",{MISHWAR_STAGING:"1",HUB_URL:stage + "/"}),stage);
-    assert.equal(route("preview.example.test",{MISHWAR_STAGING:"1",HUB_URL:stage + ".example.test"}),"");
+    const trial = {MISHWAR_STAGING:"1",[stageKeys[role]]:acceptedKey};
+    assert.equal(route(trialHosts[role],trial),stage);
+    assert.equal(route(host,trial),"");
+    assert.equal(route(trialHosts[role] + ".example.test",trial),"");
+    assert.equal(route(trialHosts[role],{...trial,VERCEL_ENV:"preview"}),"");
+    assert.equal(route(trialHosts[role],{...trial,[stageKeys[role]]:"short"}),"");
   }
 });
 
@@ -37,4 +45,31 @@ test("all four server entry points reject a preview pointed at production before
     assert.equal(res.statusCode,503,url);
   }
   assert.equal(fetch.mock.callCount(),0);
+});
+
+test("Vercel staging does not fall back to legacy production credentials", () => {
+  for (const [role, productionName] of [["rider","HUB_SERVICE_KEY"],["admin","ADMIN_SERVICE_KEY"]]) {
+    const values = {VERCEL:"1",[productionName]:"legacy-test-key"};
+    assert.equal(configuredServiceKey({role,env:values}),"legacy-test-key");
+    assert.equal(configuredServiceKey({role,env:{...values,MISHWAR_STAGING:"1"}}),"");
+    assert.equal(configuredServiceKey({role,env:{...values,MISHWAR_STAGING:"1",[stageKeys[role]]:acceptedKey}}),acceptedKey);
+  }
+});
+
+test("rider service status reaches only staging with its dedicated key and no legacy access token", async t => {
+  const values = {VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",HUB_URL:prod,
+    MISHWAR_STAGING_RIDER_KEY:acceptedKey,HUB_SERVICE_KEY:"legacy-key",HUB_ACCESS_TOKEN:"legacy-token"};
+  const saved = Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,values);
+  t.after(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+  const fetch = t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true}));
+  const res = {statusCode:0,setHeader(){return this;},end(body){this.body=body;return this;}};
+  await rider({method:"GET",url:"/api/service-status",headers:{host:trialHosts.rider}},res);
+  assert.equal(res.statusCode,200);
+  assert.equal(fetch.mock.callCount(),1);
+  const [url, init] = fetch.mock.calls[0].arguments;
+  assert.equal(url,stage+"/internal/services");
+  assert.equal(new Headers(init.headers).get("x-mishwar-key"),acceptedKey);
+  assert.equal(new Headers(init.headers).has("oai-sites-authorization"),false);
+  assert.equal(init.redirect,"error");
 });
