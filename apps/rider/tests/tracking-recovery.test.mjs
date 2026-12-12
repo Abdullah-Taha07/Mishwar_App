@@ -359,3 +359,35 @@ test('a status read started before booking cannot replace the newly confirmed tr
   assert.equal(await h.c.refreshMishwarTrip(true),true);
   assert.equal(h.calls.at(-1).body.tripId,trip.id);
 });
+
+
+test('changing a destination or receiving an invalid expiry requires reviewing a new quote before booking',async()=>{
+  for(const cause of ['destination','expiry']){
+    const pickup={name:'Test pickup',lat:24.7,lng:46.6};
+    const destination={name:'Original destination',lat:24.71,lng:46.61};
+    const changed={name:'New destination',lat:24.72,lng:46.62};
+    let quoteCount=0;
+    const h=liveHarness((h,body)=>{
+      if(body.action==='live_quote'){
+        const n=++quoteCount;
+        return response({accountKey:A,id:'quote-'+n,expiresAt:cause==='expiry'&&n===1?'invalid':new Date(h.time.now+60000).toISOString(),payable:1500+n});
+      }
+      if(body.action==='live_book')return response({accountKey:A,trip:{id:'trip-new-quote',status:'matching',method:'cash',created_at:'2026-11-16T09:00:00.000Z',pickup,destination:h.c.state.destination}});
+      return response(liveData());
+    },{full:true});
+    const messages=[];h.c.toast=message=>messages.push(message);
+    await flush();
+    h.c.pickupPoint=pickup;h.c.state.destination=destination;h.c.state.stage='select';
+    await h.c.getMishwarBookingQuote();
+    if(cause==='destination')h.c.state.destination=changed;
+    await h.c.requestLocalRide();
+    assert.equal(quoteCount,2);
+    assert.equal(h.calls.some(({body})=>body.action==='live_book'),false);
+    assert.match(messages.at(-1),/راجع السعر الجديد ثم أكّد الطلب/);
+    assert.equal(h.calls.at(-1).body.destination.name,(cause==='destination'?changed:destination).name);
+    await h.c.requestLocalRide();
+    const sent=h.calls.filter(({body})=>body.action==='live_book');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].body.quoteId,'quote-2');
+  }
+});
