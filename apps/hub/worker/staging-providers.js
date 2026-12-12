@@ -11,6 +11,7 @@ const PROVIDER_BINDINGS = [
   'MOYASAR_PUBLIC_KEY', 'MOYASAR_SECRET_KEY', 'MOYASAR_WEBHOOK_SECRET',
   'GOOGLE_MAPS_BROWSER_KEY', 'TOMTOM_API_KEY', 'TOMTOM_MAPS_BROWSER_KEY',
   'ABLY_API_KEY', 'VAPID_PRIVATE_JWK', 'VAPID_PUBLIC_KEY', 'VAPID_SUBJECT',
+  'FCM_SERVICE_ACCOUNT_JSON',
 ];
 
 export function isIsolatedStage(env, request) {
@@ -20,7 +21,8 @@ export function isIsolatedStage(env, request) {
 export function isolatedStageBindings(env) {
   const result = {
     ...env,
-    TOMTOM_ENABLED: 'false', APPLE_PAY_ENABLED: 'false', SCHEDULER_ENABLED: 'false',
+    TOMTOM_ENABLED: 'false', MOYASAR_ENABLED: 'false', APPLE_PAY_ENABLED: 'false',
+    SCHEDULER_ENABLED: 'false', NATIVE_PUSH_ENABLED: 'false',
   };
   for (const key of PROVIDER_BINDINGS) delete result[key];
   return result;

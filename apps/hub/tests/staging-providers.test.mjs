@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/index.js';
+import {makeEnv} from './fixtures.mjs';
 import {isIsolatedStage, isolatedStageBindings} from '../worker/staging-providers.js';
 
 const stage = 'https://mishwar-api-staging.abduuallah3.workers.dev';
@@ -11,7 +12,8 @@ test('the exact stage and deployment marker retain service bindings but discard 
   const env = {DB: db, RIDER_SERVICE_KEY: 'fixture', ADMIN_SERVICE_KEY: 'fixture', AUTHENTICA_API_KEY: 'fixture',
     TWILIO_AUTH_TOKEN: 'fixture', RESEND_API_KEY: 'fixture', MOYASAR_SECRET_KEY: 'fixture',
     GOOGLE_MAPS_BROWSER_KEY: 'fixture', TOMTOM_MAPS_BROWSER_KEY: 'fixture', ABLY_API_KEY: 'fixture',
-    VAPID_PRIVATE_JWK: 'fixture', TOMTOM_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', SCHEDULER_ENABLED: 'true'};
+    VAPID_PRIVATE_JWK: 'fixture', FCM_SERVICE_ACCOUNT_JSON: 'fixture', NATIVE_PUSH_ENABLED: 'true',
+    MOYASAR_ENABLED: 'true', TOMTOM_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', SCHEDULER_ENABLED: 'true'};
   const stageEnv = isolatedStageBindings(env);
   assert.equal(stageEnv.DB, db);
   assert.equal(stageEnv.RIDER_SERVICE_KEY, env.RIDER_SERVICE_KEY);
@@ -36,4 +38,22 @@ test('real stage dispatch refuses payment callbacks and background schedules bef
   await worker.scheduled({}, {...guarded, MISHWAR_STAGING:'1'}, {});
   assert.equal(storageCalls,0);
   assert.equal(guarded.MOYASAR_SECRET_KEY,'fixture');
+});
+
+test('staging service-status reports inherited native-push and payment flags inactive', async t => {
+  const env = makeEnv();
+  t.after(() => env.db.close());
+  const key = 'synthetic-stage-service-key';
+  const response = await worker.fetch(new Request(stage + '/internal/services', {
+    headers: {'x-mishwar-key': key},
+  }), {
+    ...env, RIDER_SERVICE_KEY: key, NATIVE_PUSH_ENABLED: 'true', FCM_SERVICE_ACCOUNT_JSON: 'fixture',
+    MOYASAR_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_live_fixture',
+    MOYASAR_PUBLIC_KEY: 'pk_live_fixture',
+  }, {});
+  assert.equal(response.status, 200);
+  const status = Object.fromEntries((await response.json()).features.map(x => [x.id, x.ready]));
+  assert.equal(status.native_push, false);
+  assert.equal(status.payments, false);
+  assert.equal(status.applepay, false);
 });
