@@ -17,13 +17,13 @@ const generated = new Set(['sw.js', 'version.json']);
 // Publish only known web assets. Backups, environment files and hidden directories
 // stay in the checkout and cannot become static responses on either hosting target.
 const privateName = name => name.startsWith('.') || /(?:^|[._-])(?:backups?|bak|old|orig|save|before|env|secrets?|credentials?)(?:[._-]|$)|~(?:\.|$)/i.test(name) || /^node_modules$/i.test(name);
-function files(directory, prefix = '') {
+function files(directory, prefix = '', accepts = name => types[extname(name).toLowerCase()]) {
   const result = [];
   for (const entry of readdirSync(join(root, directory, prefix), {withFileTypes: true}).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     if (privateName(entry.name)) continue;
     const relative = prefix + entry.name;
-    if (entry.isDirectory()) result.push(...files(directory, relative + '/'));
-    else if (entry.isFile() && types[extname(entry.name).toLowerCase()]) result.push(relative);
+    if (entry.isDirectory()) result.push(...files(directory, relative + '/', accepts));
+    else if (entry.isFile() && accepts(entry.name)) result.push(relative);
   }
   return result;
 }
@@ -32,11 +32,15 @@ const hash = createHash('sha256');
 function fingerprint(name) {
   const bytes = readFileSync(join(root, name));
   hash.update(name.replaceAll('\\', '/') + '\0');
-  hash.update(textTypes.has(extname(name).toLowerCase()) || name.endsWith('.mjs') ? bytes.toString('utf8').replaceAll('\r\n', '\n') : bytes);
+  hash.update(textTypes.has(extname(name).toLowerCase()) || /\.[cm]js$/i.test(name) ? bytes.toString('utf8').replaceAll('\r\n', '\n') : bytes);
   hash.update('\0');
 }
 for (const file of sourceFiles) fingerprint('public/' + file);
 for (const file of files('worker')) fingerprint('worker/' + file);
+// The web release identifies server-side Vercel routing as well as static assets.
+for (const file of files('api', '', name => /\.[cm]?js$/i.test(name))) fingerprint('api/' + file);
+fingerprint('../vercel-hub-policy.mjs');
+fingerprint('vercel.json');
 fingerprint('scripts/sw.template.js');
 fingerprint('scripts/build.mjs');
 const version = 'v-' + hash.digest('hex').slice(0, 12);

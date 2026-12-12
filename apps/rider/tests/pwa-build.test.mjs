@@ -8,12 +8,15 @@ import vm from 'node:vm';
 
 const app = resolve(import.meta.dirname, '..');
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'mishwar-rider-pwa-'));
-  for (const name of ['scripts', 'worker', 'public', '.openai', 'package.json', 'vercel.json']) cpSync(join(app, name), join(root, name), {recursive: true});
+  const workspace = mkdtempSync(join(tmpdir(), 'mishwar-rider-pwa-'));
+  const root = join(workspace, 'rider');
+  mkdirSync(root);
+  cpSync(join(app, '../vercel-hub-policy.mjs'), join(workspace, 'vercel-hub-policy.mjs'));
+  for (const name of ['scripts', 'worker', 'api', 'public', '.openai', 'package.json', 'vercel.json']) cpSync(join(app, name), join(root, name), {recursive: true});
   t.after(() => {
-    assert.equal(dirname(root), resolve(tmpdir()));
-    assert.ok(basename(root).startsWith('mishwar-rider-pwa-'));
-    rmSync(root, {recursive: true, force: true});
+    assert.equal(dirname(workspace), resolve(tmpdir()));
+    assert.ok(basename(workspace).startsWith('mishwar-rider-pwa-'));
+    rmSync(workspace, {recursive: true, force: true});
   });
   return {
     root,
@@ -75,6 +78,20 @@ test('repeat builds keep the same version while published sources and the SW tem
   assert.notEqual(second, first);
   writeFileSync(join(f.root, 'scripts/sw.template.js'), f.read('scripts/sw.template.js') + '\n// changed worker template\n');
   assert.notEqual(f.build(), second);
+});
+
+test('rider version changes when API routing changes without a static asset edit', t => {
+  const f = fixture(t);
+  let version = f.build();
+  for (const path of ['api/[...path].js', 'api/auth/[action].js', 'api/places/[action].js', '../vercel-hub-policy.mjs', 'vercel.json']) {
+    const contents = f.read(path);
+    writeFileSync(join(f.root, path), path.endsWith('.json') ? contents + ' ' : contents + '\n// route source updated\n');
+    const next = f.build();
+    assert.notEqual(next, version, path);
+    version = next;
+  }
+  assert.equal(existsSync(join(f.root, 'dist/public/api')), false);
+  assert.equal(existsSync(join(f.root, 'dist/public/vercel-hub-policy.mjs')), false);
 });
 
 test('generated service worker installs shell assets, leaves APIs on the network and waits for update consent', async t => {
