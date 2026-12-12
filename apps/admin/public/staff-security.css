@@ -6,3 +6,5 @@
 @media(prefers-reduced-motion:reduce){.car{display:none}.road-map *{animation:none!important}}
 
 .reduced-cars .car-2-0,.reduced-cars .car-2-1,.reduced-cars .car-3-0,.reduced-cars .car-3-1,.reduced-cars .car-4-0,.reduced-cars .car-4-1{display:none}
+
+.admin-test-notice{padding:.5rem .75rem;border:1px solid #c28519;border-radius:.5rem;background:#fff3d2;color:#543702;font-size:.88rem;text-align:start}
