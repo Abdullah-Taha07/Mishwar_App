@@ -73,3 +73,33 @@ test("rider service status reaches only staging with its dedicated key and no le
   assert.equal(new Headers(init.headers).has("oai-sites-authorization"),false);
   assert.equal(init.redirect,"error");
 });
+
+test("staging owner login stays unavailable without distinct staging credentials", async t => {
+  const stagePassword = "staging-test-fixture-password";
+  const stageSecret = "staging-test-fixture-signing-material";
+  const values = {VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",MISHWAR_STAGING_ADMIN_KEY:acceptedKey,
+    ADMIN_LOGIN_PASSWORD:"existing-test-fixture-password",ADMIN_SESSION_SECRET:"existing-test-fixture-signing-material",
+    MISHWAR_STAGING_OWNER_PASSWORD:stagePassword,MISHWAR_STAGING_OWNER_SESSION_SECRET:stageSecret};
+  const saved = Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
+  Object.assign(process.env, values);
+  t.after(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+  const network = t.mock.method(globalThis,"fetch",async()=>{throw new Error("network not needed");});
+  const host = trialHosts.admin;
+  const check = async (status) => {
+    const res = {statusCode:0,setHeader(){return this;},status(code){this.statusCode=code;return this;},end(body){this.body=body;return this;}};
+    await owner({method:"GET",headers:{host},query:{action:"session"}},res);
+    assert.equal(res.statusCode,status);
+    assert.ok(!res.body.includes(stagePassword) && !res.body.includes(stageSecret));
+    if (status===200) assert.equal(JSON.parse(res.body).authenticated,false);
+  };
+  delete process.env.MISHWAR_STAGING_OWNER_PASSWORD;
+  await check(503);
+  process.env.MISHWAR_STAGING_OWNER_PASSWORD=process.env.ADMIN_LOGIN_PASSWORD;
+  await check(503);
+  process.env.MISHWAR_STAGING_OWNER_PASSWORD=stagePassword;
+  process.env.MISHWAR_STAGING_OWNER_SESSION_SECRET=process.env.ADMIN_SESSION_SECRET;
+  await check(503);
+  process.env.MISHWAR_STAGING_OWNER_SESSION_SECRET=stageSecret;
+  await check(200);
+  assert.equal(network.mock.callCount(),0);
+});

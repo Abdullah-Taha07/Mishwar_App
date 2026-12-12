@@ -1,4 +1,4 @@
-import {configuredHub, configuredServiceKey} from "../../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -9,27 +9,21 @@ function json(res, status, data) {
   res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(data));
 }
-function secretReady() {
-  return typeof process.env.ADMIN_SESSION_SECRET === "string" &&
-    process.env.ADMIN_SESSION_SECRET.length >= 32 &&
-    typeof process.env.ADMIN_LOGIN_PASSWORD === "string" &&
-    process.env.ADMIN_LOGIN_PASSWORD.length >= 16;
-}
-function sign(payload) {
-  return createHmac("sha256", process.env.ADMIN_SESSION_SECRET).update(payload).digest("base64url");
+function sign(payload, secret) {
+  return createHmac("sha256", secret).update(payload).digest("base64url");
 }
 function safeEqual(a, b) {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
 }
-function inspectCookie(req) {
+function inspectCookie(req, secret) {
   const raw = String(req.headers.cookie || "");
   const match = raw.match(new RegExp("(?:^|;\\s*)" + COOKIE + "=([^;]+)"));
   if (!match) return { authenticated: false, reason: "cookie_missing" };
   const [payload, signature, extra] = match[1].split(".");
   if (!payload || !signature || extra) return { authenticated: false, reason: "cookie_malformed" };
-  if (!safeEqual(sign(payload), signature)) return { authenticated: false, reason: "signature_invalid" };
+  if (!safeEqual(sign(payload, secret), signature)) return { authenticated: false, reason: "signature_invalid" };
   try {
     const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (session.role !== "admin" || !Number.isFinite(session.exp)) return { authenticated: false, reason: "payload_invalid" };
@@ -48,17 +42,19 @@ export default async function handler(req, res) {
   if (process.env.VERCEL === "1" && (!hub || !serviceKey)) {
     return json(res, 503, {error: "خادم الإدارة غير متصل بهذه النسخة."});
   }
-  if (!secretReady()) return json(res, 503, { error: "إعداد دخول الإدارة غير مكتمل على Vercel." });
+  const credentials = configuredOwnerCredentials({env:process.env});
+  if (!credentials || credentials.password.length < 16 || credentials.secret.length < 32) return json(res, 503, { error: "إعداد دخول الإدارة غير مكتمل على Vercel." });
+  const {password: ownerPassword, secret} = credentials;
   const action = String(req.query?.action || "");
   if (req.method === "GET" && action === "session") {
-    return json(res, 200, inspectCookie(req));
+    return json(res, 200, inspectCookie(req, secret));
   }
   if (req.method !== "POST" || !sameOrigin(req)) {
     return json(res, 403, { error: "طلب غير مسموح." });
   }
   if (action === "login") {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const success=safeEqual(password, process.env.ADMIN_LOGIN_PASSWORD);
+    const success=safeEqual(password, ownerPassword);
     // Preserve the owner's existing password/cookie protocol. Use the durable Worker
     // limiter when the operational bridge is configured, as it is for protected APIs.
     if(hub && serviceKey){
@@ -71,7 +67,7 @@ export default async function handler(req, res) {
       return json(res, 401, { error: "كلمة المرور غير صحيحة." });
     }
     const payload = Buffer.from(JSON.stringify({ role: "admin", exp: Date.now() + MAX_AGE * 1000 })).toString("base64url");
-    const value = `${payload}.${sign(payload)}`;
+    const value = `${payload}.${sign(payload, secret)}`;
     res.setHeader("Set-Cookie", `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${MAX_AGE}`);
     return json(res, 200, { authenticated: true });
   }

@@ -37,8 +37,8 @@ test("staging gateways show one trip through signed-in rider, captain and admini
     MISHWAR_STAGING_RIDER_KEY:"r".repeat(48),MISHWAR_STAGING_ADMIN_KEY:"a".repeat(48)};
   const values={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",
     MISHWAR_STAGING_RIDER_KEY:workerEnv.MISHWAR_STAGING_RIDER_KEY,
-    MISHWAR_STAGING_ADMIN_KEY:workerEnv.MISHWAR_STAGING_ADMIN_KEY,ADMIN_LOGIN_PASSWORD:ownerPassword,
-    ADMIN_SESSION_SECRET:"local-ephemeral-signing-material-for-stage-fixture"};
+    MISHWAR_STAGING_ADMIN_KEY:workerEnv.MISHWAR_STAGING_ADMIN_KEY,MISHWAR_STAGING_OWNER_PASSWORD:ownerPassword,
+    MISHWAR_STAGING_OWNER_SESSION_SECRET:"local-ephemeral-signing-material-for-stage-fixture"};
   const restore=Object.fromEntries(Object.keys(values).map(k=>[k,process.env[k]]));
   Object.assign(process.env,values);
   t.after(()=>{for(const [k,v] of Object.entries(restore)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});

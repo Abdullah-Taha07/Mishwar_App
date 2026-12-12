@@ -18,7 +18,14 @@ must still use its separate D1 and R2 resources and staging provider policy.
 Legacy Worker role variables are ignored at staging runtime; leave them
 unchanged for the currently active older build and rollback. Do not change
 any production projects. The admin's test login/session settings
-are separate from these bridge keys.
+are separate from these bridge keys. Set independently generated
+`MISHWAR_STAGING_OWNER_PASSWORD` (minimum 16 characters) and
+`MISHWAR_STAGING_OWNER_SESSION_SECRET` (minimum 32 characters) only in
+`mishwar-admin-staging`. Use distinct values, never copy either from production,
+and do not send them in chat or commit them. After upgrading, the owner must
+sign in again. Missing dedicated credentials disable owner login; they do not
+fall back to `ADMIN_LOGIN_PASSWORD` or `ADMIN_SESSION_SECRET`. Staff
+authentication continues through the staging Worker.
 
 After the controlled rollout, run `node scripts/staging-role-readiness.mjs` and verify 4/4 version parity, the rider service-status
 response through its canonical host, the captain health response, and a signed-in
