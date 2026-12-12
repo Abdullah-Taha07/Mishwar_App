@@ -21,7 +21,7 @@ function fixture(t) {
     assert.ok(basename(root).startsWith('captain-package-'));
     rmSync(root, {recursive: true, force: true});
   });
-  for (const name of ['scripts', 'worker', 'public', '.openai', 'package.json', 'vercel.json']) cpSync(join(app, name), join(root, name), {recursive: true});
+  for (const name of ['scripts', 'worker', 'api', 'public', '.openai', 'package.json', 'vercel.json']) cpSync(join(app, name), join(root, name), {recursive: true});
   // Copy only the already-installed bundler and its platform binary; no install
   // or registry request is needed to exercise a real build in this temp app.
   cpSync(bundler, join(root, 'node_modules/esbuild'), {recursive: true});
@@ -58,8 +58,8 @@ test('captain Vercel and Worker exclude private files and unapproved APKs withou
   f.build();
   const vercel = JSON.parse(f.read('vercel.json'));
   assert.equal(vercel.outputDirectory, 'dist/public');
-  assert.deepEqual(vercel.rewrites, [
-    {source: '/api/:path*', destination: 'https://mishwar-api.abduuallah3.workers.dev/api/:path*'},
+  // Host-specific API routes are covered by vercel-api-isolation.test.mjs.
+  assert.deepEqual(vercel.rewrites.slice(-2), [
     {source: '/dashboard', destination: '/dashboard.html'},
     {source: '/(.*)', destination: '/index.html'},
   ]);
@@ -111,6 +111,18 @@ test('captain versions stay deterministic while published source and SW template
   assert.notEqual(second, first);
   writeFileSync(join(f.root, 'scripts/sw.template.js'), f.read('scripts/sw.template.js') + '\n// template release change\n');
   assert.notEqual(f.build(), second);
+});
+
+test('captain version detects Vercel proxy and API fallback changes', t => {
+  const f = fixture(t);
+  const first = f.build();
+  writeFileSync(join(f.root, 'vercel.json'), f.read('vercel.json') + ' ');
+  const withRoutingChange = f.build();
+  assert.notEqual(withRoutingChange, first);
+  const fallback = 'api/backend-unavailable.js';
+  writeFileSync(join(f.root, fallback), f.read(fallback) + '\n// fallback change\n');
+  assert.notEqual(f.build(), withRoutingChange);
+  assert.equal(existsSync(join(f.root, 'dist/public', fallback)), false);
 });
 
 test('captain cache contains safe static shell only and never intercepts navigation or API requests', async t => {

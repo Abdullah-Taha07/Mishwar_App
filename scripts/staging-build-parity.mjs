@@ -1,0 +1,52 @@
+import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+
+const targets = [
+  ["rider","rider","https://mishwar-rider-staging.vercel.app"],
+  ["captain","hub","https://mishwar-captain-staging.vercel.app"],
+  ["admin","admin","https://mishwar-admin-staging.vercel.app"],
+  ["worker","hub","https://mishwar-api-staging.abduuallah3.workers.dev"]
+];
+const valid = value => typeof value === "string" && /^v-[a-f0-9]{12}$/.test(value);
+
+async function localVersion(app) {
+  const file = new URL(`../apps/${app}/dist/public/version.json`,import.meta.url);
+  return JSON.parse(await readFile(file,"utf8")).version;
+}
+
+export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion} = {}) {
+  // Refuse to probe until each expected fingerprint is valid.
+  const inputs = await Promise.all(targets.map(async ([role,app,origin])=>{
+    const expected=await readBuild(app);
+    if (!valid(expected)) throw Error(`Missing or invalid local build fingerprint: ${role}`);
+    return {role,origin,expected};
+  }));
+  const results = await Promise.all(inputs.map(async ({role,origin,expected})=>{
+    try {
+      const response=await fetcher(new URL("/version.json",origin),{
+        method:"GET", redirect:"error", credentials:"omit", cache:"no-store",
+        signal:AbortSignal.timeout(10000),
+      });
+      if (response.status!==200) return {role,expected,result:"http_error",status:response.status};
+      if (!(response.headers.get("content-type")||"").toLowerCase().startsWith("application/json")) {
+        return {role,expected,result:"invalid_version"};
+      }
+      const body=await response.json();
+      if(!valid(body?.version)) return {role,expected,result:"invalid_version"};
+      return {role,expected,observed:body.version,result:body.version===expected?"match":"mismatch"};
+    }catch{
+      return {role,expected,result:"probe_error"};
+    }
+  }));
+  return {matched:results.filter(r=>r.result==="match").length,total:results.length,
+    fieldAcceptance:false,resourceIsolation:"not_checked_by_probe",results};
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+  try {
+    if(process.argv.length!==2) throw Error("Usage: node scripts/staging-build-parity.mjs");
+    const report=await stagingBuildParity();
+    console.log(JSON.stringify(report));
+    if(report.matched!==report.total) process.exitCode=1;
+  }catch(error){console.error(error.message);process.exitCode=1;}
+}

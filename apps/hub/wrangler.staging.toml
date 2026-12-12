@@ -1,0 +1,18 @@
+# Separate staging target. Do not use wrangler.toml for a staging deployment.
+name = "mishwar-api-staging"
+main = "dist/server/index.js"
+compatibility_date = "2026-11-11"
+workers_dev = true
+
+[vars]
+MISHWAR_STAGING = "1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mishwar-db-staging"
+database_id = "9f88415f-4e4c-4fe8-8f79-f19b51165263"
+migrations_dir = "drizzle"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "mishwar-storage-staging"

@@ -27,6 +27,25 @@ test('Arabic destination, spoken-style time and correction remain in one local d
   assert.equal(assistant.snapshot().id,first.draft.id);
 });
 
+test('spoken-style immediate requests stage custom destinations and never book',()=>{
+  const assistant=sandbox().MishwarTripDraftDialogue.create();
+  const scheduled=assistant.submit('المطار بكرة الساعة ٧ مساء');
+  for(const phrase of ['أبغى أروح محطة المترو الحين','أبي أروح إلى مستشفى الملك فيصل الآن','ودّني المتحف الوطني دلوقتي']){
+    const turn=assistant.submit(phrase);
+    assert.equal(turn.draft.id,scheduled.draft.id);
+    assert.equal(turn.draft.now,true);
+    assert.equal(turn.draft.day,null);
+    assert.equal(turn.draft.hour,null);
+    assert.equal(turn.draft.period,null);
+    assert.equal(turn.draft.readyForReview,true);
+    assert.match(turn.message,/لم يُرسل أي طلب حجز/);
+  }
+  const previous=assistant.snapshot();
+  for(const phrase of ['لا أبغى أروح المحطة الحين','لا أبغى أروح المطار الحين','أبغى أروح المتحف بكرة الساعة ٨ الحين','ودّني المتحف مش الحين','ودّني واحجز المتحف الحين']){
+    assert.equal(assistant.submit(phrase).draft.destination,previous.destination,phrase);
+    assert.deepEqual(assistant.snapshot(),previous,phrase);
+  }
+});
 test('missing, ambiguous, invalid and corrected times never fabricate a ready draft',()=>{
   const assistant=sandbox().MishwarTripDraftDialogue.create();
   assert.match(assistant.submit('المطار').message,/متى/);

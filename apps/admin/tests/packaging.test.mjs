@@ -7,9 +7,11 @@ import {spawnSync} from 'node:child_process';
 
 const app=resolve(import.meta.dirname,'..');
 function fixture(t){
- const root=mkdtempSync(join(tmpdir(),'mishwar-admin-packaging-'));
- t.after(()=>{assert.equal(dirname(root),resolve(tmpdir()));assert.ok(basename(root).startsWith('mishwar-admin-packaging-'));rmSync(root,{recursive:true,force:true})});
- for(const name of ['public','worker','scripts','.openai','package.json','vercel.json'])cpSync(join(app,name),join(root,name),{recursive:true});
+ const dir=mkdtempSync(join(tmpdir(),'mishwar-admin-packaging-')),root=join(dir,'apps/admin');
+ t.after(()=>{assert.equal(dirname(dir),resolve(tmpdir()));assert.ok(basename(dir).startsWith('mishwar-admin-packaging-'));rmSync(dir,{recursive:true,force:true})});
+ mkdirSync(root,{recursive:true});
+ for(const name of ['public','worker','api','scripts','.openai','package.json','vercel.json'])cpSync(join(app,name),join(root,name),{recursive:true});
+ cpSync(join(app,'../vercel-hub-policy.mjs'),join(root,'../vercel-hub-policy.mjs'));
  return {root,read:path=>readFileSync(join(root,path),'utf8'),build(){const run=spawnSync(process.execPath,['scripts/build.mjs'],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(run.status,0,run.stdout+run.stderr)}};
 }
 const identity={'oai-authenticated-user-id':'local-admin','oai-authenticated-user-email':'admin@example.test'};
@@ -48,4 +50,19 @@ test('administration build resolves its output inside the app even when invoked 
  const f=fixture(t),elsewhere=join(f.root,'unrelated');mkdirSync(elsewhere);mkdirSync(join(elsewhere,'dist'));writeFileSync(join(elsewhere,'dist','keep.txt'),'unrelated output');
  const run=spawnSync(process.execPath,[join(f.root,'scripts/build.mjs')],{cwd:elsewhere,encoding:'utf8',windowsHide:true});
  assert.equal(run.status,0,run.stdout+run.stderr);assert.equal(readFileSync(join(elsewhere,'dist','keep.txt'),'utf8'),'unrelated output');assert.equal(existsSync(join(f.root,'dist/public/index.html')),true);
+});
+
+test('administration version is deterministic, changes with API code and is not cached',async t=>{
+ const f=fixture(t),get=()=>JSON.parse(f.read('dist/public/version.json')).version;
+ f.build();const first=get();assert.match(first,/^v-[a-f0-9]{12}$/);
+ f.build();assert.equal(get(),first);
+ const source='api/admin-auth/staff.js';
+ writeFileSync(join(f.root,source),f.read(source)+'\n// synthetic version test\n');
+ f.build();assert.notEqual(get(),first);
+ const response=await (await worker(f)).fetch(new Request('https://admin.example.test/version.json'),runtime,trustedCtx);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{version:get()});
+ const cfg=JSON.parse(f.read('vercel.json'));
+ assert.ok(cfg.headers.some(h=>h.source==='/version.json'&&h.headers.some(v=>v.key==='Cache-Control'&&v.value==='no-store')));
 });

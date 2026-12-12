@@ -250,7 +250,15 @@ const worker = {
             if(path==='/launch')path='/index.html';
             
             if(['/admin','/admin/','/admin.html'].includes(path)){
-                return Response.redirect('https://mishwar-admin-gamma.vercel.app',302);
+                const target = {
+                    'https://mishwar-api-staging.abduuallah3.workers.dev': 'https://mishwar-admin-staging.vercel.app/',
+                    'https://mishwar-captain-staging.vercel.app': 'https://mishwar-admin-staging.vercel.app/',
+                    'https://mishwar-api.abduuallah3.workers.dev': 'https://mishwar-admin-gamma.vercel.app/',
+                    'https://mishwar-captain.vercel.app': 'https://mishwar-admin-gamma.vercel.app/'
+                }[url.origin];
+                return target
+                    ? new Response(null,{status:302,headers:{Location:target,'Cache-Control':'no-store'}})
+                    : new Response('Not Found',{status:404,headers:{'Cache-Control':'no-store'}});
             }
             
             if(['/dashboard','/dashboard.html'].includes(path)){

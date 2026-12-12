@@ -1,3 +1,4 @@
+import {sameEnvironmentCaptainOrigin} from './request-policy.js';
 import {maintenanceFetch} from './maintenance.js';
 import{registerNativeDevice,notifyNative}from'./native-push.js';
 import{realtimePublish}from'./realtime.js';
@@ -360,15 +361,7 @@ export async function handleCaptainBackground(request, env) {
     return bj({ error: "سجل الدخول" }, 401);
   }
 
-  const allowedOrigins = [
-    new URL(request.url).origin,
-    "https://mishwar-captain.vercel.app",
-  ];
-
-  if (
-    request.method === "POST" &&
-    !allowedOrigins.includes(request.headers.get("origin"))
-  ) {
+  if (request.method === "POST" && !sameEnvironmentCaptainOrigin(request,env)) {
     return bj({ error: "غير مسموح" }, 403);
   }
 

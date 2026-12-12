@@ -1,3 +1,4 @@
+import {configuredHub} from "../../vercel-hub-policy.mjs";
 import riderWorker, {canonicalClientIp} from "../worker/index.js";
 
 function sourceIp(req){
@@ -28,8 +29,15 @@ export default async function handler(req, res) {
       headers,
       ...(body === undefined ? {} : { body, duplex: "half" }),
     });
+    const hub = configuredHub({role: "rider", host: req.headers.host, env: process.env});
+    if (process.env.VERCEL === "1" && !hub) {
+      res.statusCode = 503;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      return res.end(JSON.stringify({error: "خادم الراكب غير متصل بهذه النسخة."}));
+    }
     const env = {
-      HUB_URL: process.env.HUB_URL,
+      HUB_URL: hub,
       HUB_ACCESS_TOKEN: process.env.HUB_ACCESS_TOKEN,
       HUB_SERVICE_KEY: process.env.HUB_SERVICE_KEY,
     };
