@@ -40,6 +40,9 @@ function fingerprint(name) {
 }
 for (const file of sourceFiles) fingerprint('public/' + file);
 for (const file of files('worker')) fingerprint('worker/' + file);
+// Captain's Vercel routing and fallback are part of the served release.
+for (const file of files('api')) fingerprint('api/' + file);
+fingerprint('vercel.json');
 fingerprint('scripts/sw.template.js');
 fingerprint('scripts/build.mjs');
 const appVersion = 'v-' + hash.digest('hex').slice(0, 12);
