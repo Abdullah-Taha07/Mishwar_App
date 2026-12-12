@@ -9,8 +9,8 @@ const worker = "https://mishwar-api.abduuallah3.workers.dev";
 
 test("captain API production target is host-gated and unmatched hosts fail before the SPA fallback", () => {
   const routes = rewrites.filter(({ source }) => source.startsWith("/api/"));
-  assert.equal(routes.length, 2);
-  const [production, fallback] = routes;
+  assert.equal(routes.length, 3);
+  const [production, staging, fallback] = routes;
   assert.equal(production.source, "/api/:path*");
   assert.equal(production.destination, worker + "/api/:path*");
   assert.equal(production.has.length, 1);
@@ -20,6 +20,12 @@ test("captain API production target is host-gated and unmatched hosts fail befor
   for (const other of ["mishwar-captain-staging.vercel.app", "mishwar-captain-git-feature.vercel.app", official + ".example.com", "mishwar-captainXvercelXapp", "localhost"]) {
     assert.equal(host.test(other), false, other);
   }
+  assert.equal(staging.destination,"https://mishwar-api-staging.abduuallah3.workers.dev/api/:path*");
+  const stageHost = new RegExp(staging.has[0].value,"i");
+  assert.equal(staging.has[0].type,"host");
+  assert.equal(stageHost.test("mishwar-captain-staging.vercel.app"),true);
+  assert.equal(stageHost.test(official),false);
+  assert.equal(stageHost.test("mishwar-captain-staging.vercel.app.example.test"),false);
   assert.deepEqual(fallback, { source: production.source, destination: "/api/backend-unavailable" });
   assert.equal(rewrites.filter(r => r.destination.startsWith(worker)).length, 1);
   assert.ok(rewrites.indexOf(fallback) < rewrites.findIndex(r => r.destination === "/index.html"));

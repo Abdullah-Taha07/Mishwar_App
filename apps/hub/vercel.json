@@ -17,6 +17,11 @@
       "has": [{"type": "host", "value": "^mishwar-captain\\.vercel\\.app$"}],
       "destination": "https://mishwar-api.abduuallah3.workers.dev/api/:path*"
     },
+    {
+      "source": "/api/:path*",
+      "has": [{"type": "host", "value": "^mishwar-captain-staging\\.vercel\\.app$"}],
+      "destination": "https://mishwar-api-staging.abduuallah3.workers.dev/api/:path*"
+    },
     {"source": "/api/:path*", "destination": "/api/backend-unavailable"},
     {"source": "/dashboard", "destination": "/dashboard.html"},
     {"source": "/(.*)", "destination": "/index.html"}
