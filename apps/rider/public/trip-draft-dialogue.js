@@ -50,6 +50,20 @@
         return result('لم أغيّر الوجهة. اذكر الوجهة المطلوبة بوضوح.');
       if(/(?:^|\s)(?:الغ|الغي|احذف|ادفع|حول|غير كلمة)(?=\s|$)/.test(text))
         return result('هذا الحوار يُعد مسودة الرحلة فقط، ولا يغيّر حسابك أو ينفذ عمليات.');
+      if(/^(?:لا|ما|مش|مو|مب) (?:ابغى|ابي|عايز|عاوز|ودني|وصلني)(?: |$)/.test(text))
+        return result('لم أغيّر المسودة. اذكر الوجهة والموعد المطلوبين بوضوح.');
+      // A narrowly scoped spoken-style request prepares a destination now, never a booking.
+      const immediateTrip=value.trim().match(/^(?:(?:أبغى|أبي|عايز|عاوز)\s+(?:أروح|اروح)|ودّ?ني|وصلني)\s+(?:(?:إلى|الى)\s+)?(.+?)\s+(?:الآن|الان|الحين|دلوقتي)[.!؟]?$/u);
+      if(immediateTrip){
+        const label=immediateTrip[1].trim().replace(/\s+/g,' ');
+        const words=normalize(label);
+        if(label.length<2||label.length>100||!/^\p{L}[\p{L}\p{M}\p{N} -]*$/u.test(label)||
+          /(?:^| )(?:لا|مش|مو|غير|بدون|بكر[هةاى]|غدا?|اليوم|بعد|الان|الحين|دلوقتي|الساع[هة]|صباحا|مساء|مساءا|و?(?:احجز|ادفع|الغي|اكد|احذف|ارسل))(?: |$)/.test(words))
+          return result('قل اسم الوجهة وموعد الانطلاق بوضوح. لم أغيّر المسودة.');
+        if(!draft)draft=newDraft();
+        Object.assign(draft,{destination:label,now:true,day:null,hour:null,minute:0,period:null});
+        return result(nextQuestion());
+      }
       const explicitDestination=value.trim().match(/^(?:(?:الوجه[هة]|(?:غيّ?ر|عدّ?ل) الوجه[هة](?: (?:إلى|الى|إلي|الي))?|(?:خلّ?ي|خل) الوجه[هة])(?:\s*[:：]\s*|\s+))(.+)$/u);
       if(explicitDestination){
         const label=explicitDestination[1].trim().replace(/ +/g,' ');
