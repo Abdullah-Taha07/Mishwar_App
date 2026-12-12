@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {backup,DatabaseSync} from "node:sqlite";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {makeEnv} from "../../hub/tests/fixtures.mjs";
 import worker from "../../hub/worker/index.js";
 import riderGateway from "../../rider/api/[...path].js";
@@ -32,7 +36,8 @@ function nodeCall(handler,origin,path,{body,cookie,query}={}){
 
 test("staging gateways show one trip through signed-in rider, captain and administration",async t=>{
   const db=makeEnv(true);
-  t.after(()=>db.db.close());
+  let originalOpen=true;
+  t.after(()=>{if(originalOpen)db.db.close();});
   const workerEnv={...db,MISHWAR_STAGING:"1",OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
     MISHWAR_STAGING_RIDER_KEY:"r".repeat(48),MISHWAR_STAGING_ADMIN_KEY:"a".repeat(48)};
   const values={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",
@@ -111,5 +116,28 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   assert.ok(history.trips.some(x=>x.id===id&&x.status==="completed"));
   assert.equal(db.db.prepare("SELECT count(*) AS total FROM trip_settlements WHERE trip_id=?").get(id).total,1);
   assert.ok(outbound.includes(routeFixture));
+  // Use a fresh on-disk backup made only from this synthetic fixture. Close
+  // the source first, then reopen via a separate connection and exercise the same gateways.
+  await t.test("completed trip survives a disk backup and is readable by all roles after restore",async()=>{
+    const folder=await mkdtemp(join(tmpdir(),"mishwar-local-restore-"));
+    let restored;
+    try{
+      const image=join(folder,"fixture.sqlite");
+      await backup(db.db,image);
+      db.db.close();originalOpen=false;
+      restored=new DatabaseSync(image);
+      assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+      assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(),[]);
+      workerEnv.DB=makeEnv(false,{existingDatabase:restored}).DB;
+      await snapshot("completed");
+      const history=pass(await driver({action:"history"}),200,"captain history after restore");
+      assert.ok(history.trips.some(x=>x.id===id&&x.status==="completed"));
+      assert.equal(restored.prepare("SELECT count(*) AS total FROM trip_settlements WHERE trip_id=?").get(id).total,1);
+      pass(await nodeCall(adminGateway,adminOrigin,path),401,"no guest read after restore");
+    }finally{
+      restored?.close();
+      await rm(folder,{recursive:true,force:true});
+    }
+  });
   assert.ok(outbound.every(origin=>[workerOrigin,routeFixture].includes(origin)));
 });
