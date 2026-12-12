@@ -133,7 +133,8 @@ function voiceHarness({support='available',localVoice=true}={}){
   const input={value:'',focus(){}};
   const form={querySelector:()=>input,addEventListener(_,fn){this.submit=fn}};
   const fields=new Map(), events=new Map();
-  let active=null, stops=0, enquiries=0;
+  let active=null, stops=0, enquiries=0, seq=0;
+  const timers=new Map();
   class Recognition{
     get processLocally(){return this.local;}
     set processLocally(value){this.local=value;}
@@ -152,6 +153,7 @@ function voiceHarness({support='available',localVoice=true}={}){
     dispatchEvent:event=>events.get(event.type)?.(event),
     close(){this.open=false;events.get('close')({currentTarget:this});}};
   Object.assign(box,{Event,SpeechRecognition:Recognition,
+    setTimeout(fn,delay){const id=++seq;timers.set(id,{fn,delay});return id;},clearTimeout:id=>timers.delete(id),
     SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},
     speechSynthesis:{
       getVoices:()=>[{lang:'ar-SA',localService:false},{lang:'en',localService:true},
@@ -164,7 +166,7 @@ function voiceHarness({support='available',localVoice=true}={}){
   box.window=box;
   vm.runInContext(read('trip-draft-entry.js'),box);
   handlers.get('click')({target:{closest:()=>({})}});
-  return {input,field,speech,requests,handlers,active:()=>active,stops:()=>stops,enquiries:()=>enquiries,
+  return {input,field,speech,requests,handlers,timers,expire(){for(const t of [...timers.values()])t.fn();},active:()=>active,stops:()=>stops,enquiries:()=>enquiries,
     mic:(trusted=true)=>field('[data-draft-mic]').onclick({isTrusted:trusted}),
     listen:()=>field('[data-draft-listen]').onclick({isTrusted:true}),
     turn:()=>form.submit({preventDefault(){}}),
@@ -248,4 +250,29 @@ test('explicit custom Arabic destination can change without losing the draft tim
   assert.match(engine.submit('الوجهة المترو بكرة').message,/الوجهة وحدها/);
   assert.equal(engine.submit('الوجهة: <قيمة>').draft.destination,'حي العارض');
   assert.equal(engine.submit('الوجهة '+ 'ا'.repeat(101)).draft.destination,'حي العارض');
+});
+
+
+test('voice can be stopped while waiting for device support; late responses cannot start the microphone',async()=>{
+  let completeSupport;
+  const f=voiceHarness({support:new Promise(resolve=>{completeSupport=resolve;})});
+  const first=f.mic();
+  assert.equal(f.field('[data-draft-mic]').textContent,'أوقف الاستماع');
+  await f.mic();
+  completeSupport('available');await first;
+  assert.equal(f.active(),null);
+  assert.equal(f.timers.size,0);
+  assert.equal(f.field('[data-draft-mic]').textContent,'تكلّم');
+});
+
+test('mic stays recoverable even when the browser never signals that capture ended',async()=>{
+  const f=voiceHarness();
+  await f.mic();assert.match(f.field('[data-voice-status]').textContent,/بانتظار الميكروفون/);
+  f.active().onstart();assert.match(f.field('[data-voice-status]').textContent,/أسمعك/);
+  assert.equal([...f.timers.values()][0].delay,15000);
+  f.expire();assert.equal(f.stops(),1);
+  f.result('المطار');assert.equal(f.input.value,'');
+  assert.match(f.field('[data-voice-status]').textContent,/انتهى وقت الاستماع/);
+  assert.equal(f.timers.size,0);
+  await f.mic();assert.equal(f.enquiries(),2);
 });

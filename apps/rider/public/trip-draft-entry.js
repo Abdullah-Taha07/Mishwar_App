@@ -20,19 +20,30 @@
     const Recognition=window.SpeechRecognition;
     const unavailable='الصوت العربي المحلي غير متاح هنا. تقدر تكمل بالكتابة.';
     const failed='تعذّر تشغيل الصوت المحلي. تقدر تكمل بالكتابة.';
-    let recognition=null, utterance=null, epoch=0;
+    let recognition=null, utterance=null, epoch=0, micTimer=null;
+    function resetMic(){
+      if(micTimer!==null)clearTimeout(micTimer);
+      micTimer=null;mic.textContent='تكلّم';
+    }
     function stop(){
       epoch++;
-      if(recognition){const active=recognition;recognition=null;active.abort();}
+      resetMic();
+      if(recognition){const active=recognition;recognition=null;try{active.abort();}catch{}}
       if(utterance){utterance=null;synth.cancel();}
       mic.disabled=false;
       status.textContent='';
     }
     mic.onclick=async event=>{
       if(!event.isTrusted||!panel.open)return;
+      if(micTimer!==null){stop();status.textContent='توقف الاستماع. تقدر تكمل بالكتابة.';return;}
       stop();
       const attempt=epoch, initialInput=input.value;
-      mic.disabled=true;
+      mic.textContent='أوقف الاستماع';
+      micTimer=setTimeout(()=>{
+        if(attempt!==epoch)return;
+        stop();
+        if(panel.open)status.textContent='انتهى وقت الاستماع. جرّب مرة ثانية أو أكمل بالكتابة.';
+      },15000);
       status.textContent='جارٍ التحقق من دعم العربية على جهازك…';
       try{
         if(!Recognition||typeof Recognition.available!=='function'||
@@ -61,17 +72,25 @@
           input.value=transcript;
           status.textContent='راجع النص ثم اضغط إرسال للمساعد.';
         };
-        active.onerror=()=>{if(current())status.textContent=failed;};
+        active.onstart=()=>{if(current())status.textContent='أسمعك الآن…';};
+        active.onerror=event=>{
+          if(!current())return;
+          stop();
+          status.textContent=event?.error==='not-allowed'||event?.error==='service-not-allowed'
+            ?'تعذّر استخدام الميكروفون. راجع إذن الميكروفون أو أكمل بالكتابة.'
+            :failed;
+        };
         active.onend=()=>{
           if(!current())return;
-          recognition=null;mic.disabled=false;
-          if(status.textContent==='أسمعك الآن…')status.textContent='لم ألتقط عبارة. جرّب مرة ثانية أو اكتبها.';
+          recognition=null;resetMic();
+          if(['أسمعك الآن…','بانتظار الميكروفون…'].includes(status.textContent))
+            status.textContent='لم ألتقط عبارة. جرّب مرة ثانية أو اكتبها.';
         };
-        status.textContent='أسمعك الآن…';active.start();
+        status.textContent='بانتظار الميكروفون…';active.start();
       }catch{
         if(attempt===epoch&&panel.open){recognition=null;status.textContent=failed;}
       }finally{
-        if(attempt===epoch&&!recognition)mic.disabled=false;
+        if(attempt===epoch&&!recognition)resetMic();
       }
     };
     listen.onclick=event=>{
