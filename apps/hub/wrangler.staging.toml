@@ -4,6 +4,9 @@ main = "dist/server/index.js"
 compatibility_date = "2026-11-11"
 workers_dev = true
 
+[vars]
+MISHWAR_STAGING = "1"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "mishwar-db-staging"

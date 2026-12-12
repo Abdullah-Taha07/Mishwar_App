@@ -12,12 +12,14 @@ def load(name):
 def verify(prod, stage):
     if prod.get("name") != "mishwar-api" or stage.get("name") != "mishwar-api-staging":
         raise ValueError("wrong Worker target")
-    if set(stage) != {"name", "main", "compatibility_date", "workers_dev", "d1_databases", "r2_buckets"}:
+    if set(stage) != {"name", "main", "compatibility_date", "workers_dev", "d1_databases", "r2_buckets", "vars"}:
         raise ValueError("unexpected staging config keys")
     if (stage["main"] != "dist/server/index.js" or stage["main"] != prod["main"]
             or stage["compatibility_date"] != prod["compatibility_date"]
             or stage["workers_dev"] is not True):
         raise ValueError("staging entry point differs")
+    if stage["vars"] != {"MISHWAR_STAGING": "1"}:
+        raise ValueError("unexpected staging environment variables")
     expected = {
         "d1_databases": ("DB", "database_name", "mishwar-db-staging", {"binding", "database_name", "database_id", "migrations_dir"}),
         "r2_buckets": ("BUCKET", "bucket_name", "mishwar-storage-staging", {"binding", "bucket_name"}),

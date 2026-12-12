@@ -28,9 +28,14 @@ class StagingWorkerConfigTests(TestCase):
         with self.assertRaisesRegex(ValueError, "wrong staging binding"):
             verify(self.prod, self.stage)
 
-    def test_no_secrets_routes_crons_or_extra_bindings(self):
+    def test_staging_marker_is_required_and_other_vars_are_rejected(self):
+        for value in ({}, {"MISHWAR_STAGING": "0"}, {"MISHWAR_STAGING": "1", "ADMIN_SERVICE_KEY": "synthetic"}):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "unexpected staging environment variables"):
+                verify(self.prod, {**self.stage, "vars": value})
+
+    def test_no_routes_crons_or_extra_bindings(self):
         for key, value in [
-            ("vars", {"ADMIN_SERVICE_KEY": "synthetic"}),
+
             ("routes", ["example.test/*"]),
             ("triggers", {"crons": ["* * * * *"]}),
             ("kv_namespaces", [{"binding": "EXTRA"}]),

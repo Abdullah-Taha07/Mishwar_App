@@ -5,7 +5,14 @@ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers
 const hex=()=>[...crypto.getRandomValues(new Uint8Array(32))].map(v=>v.toString(16).padStart(2,'0')).join('');
 const validEmail=e=>typeof e==='string'&&e.length<=150&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const validPassword=p=>typeof p==='string'&&p.length>=8&&p.length<=128;
-const appUrl=role=>role==='rider'?'https://mishwar-rider.vercel.app':'https://mishwar-captain.vercel.app';
+export function emailActionLink(env,role,purpose,token){
+ const domains=env.MISHWAR_STAGING==='1'
+  ?{rider:'mishwar-rider-staging.vercel.app',captain:'mishwar-captain-staging.vercel.app'}
+  :{rider:'mishwar-rider.vercel.app',captain:'mishwar-captain.vercel.app'};
+ if(!Object.hasOwn(domains,role)||!['reset','verify'].includes(purpose)||!/^[a-f0-9]{64}$/.test(token))throw Error('رابط غير صالح');
+ const url=new URL('https://'+domains[role]);url.hash='email-'+purpose+'='+token;
+ return url;
+}
 async function send(env,to,subject,html){if(!env.RESEND_API_KEY||!env.MISHWAR_EMAIL_FROM)throw Error('إرسال البريد غير مهيأ على الخادم');const r=await maintenanceFetch(env,'https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MISHWAR_EMAIL_FROM,to:[to],subject,html}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('تعذر إرسال البريد الآن')}
 async function throttle(env,role,action,key){const bucket='email:'+role+':'+action+':'+await tokenHash(key)+':'+Math.floor(Date.now()/900000);const row=await env.DB.prepare('INSERT INTO access_rate_limits VALUES(?,1) ON CONFLICT(bucket) DO UPDATE SET n=n+1 RETURNING n').bind(bucket).first();if(row.n>5)throw Error('طلبات كثيرة. حاول بعد ١٥ دقيقة')}
 // These statements precede an email update in the same batch. Invalidating
@@ -31,7 +38,7 @@ export async function emailAuth(env,role,b){try{
   if(!account)return reply(message);
   if(!env.RESEND_API_KEY||!env.MISHWAR_EMAIL_FROM)return reply({error:'خدمة البريد لم تُفعّل بعد. تواصل مع الإدارة.'},503);
   const token=hex(),purpose=action==='email-request-reset'?'reset':'verify',id=crypto.randomUUID(),expires=new Date(Date.now()+15*60000).toISOString();
-  const url=new URL(appUrl(role));url.hash='email-'+purpose+'='+token;
+  const url=emailActionLink(env,role,purpose,token);
    // Bind delivery to a snapshot and recheck the address inside the insert.
    const inserted=await env.DB.prepare('INSERT INTO email_auth_tokens(id,role,actor,purpose,token_hash,expires_at,created_at,target_email) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM public_accounts WHERE role=? AND actor=? AND lower(trim(email))=?)').bind(id,role,account.actor,purpose,await tokenHash(token),expires,now,email,role,account.actor,email).run();
    if(!inserted.meta?.changes)return reply(message);
