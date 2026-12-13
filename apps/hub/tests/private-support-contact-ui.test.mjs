@@ -126,12 +126,23 @@ test('failed recovery request does not claim a saved request or send anything to
 });
 
 test('rider account keeps SMS and email recovery available without automatic proof or external contact',async()=>{
-  let verified=false,signedIn=true;const session=()=>signedIn?{authenticated:true,phoneVerified:verified,accountKey:'a'.repeat(64),profile:{name:'Offline fixture',phone:'+966500000000',email:'offline@example.test'}}:{authenticated:false};
+  let verified=false,signedIn=true;const session=()=>signedIn?{authenticated:true,phoneVerified:verified,smsConfigured:true,accountKey:'a'.repeat(64),profile:{name:'Offline fixture',phone:'+966500000000',email:'offline@example.test'}}:{authenticated:false};
   const h=harness(files.riderAuth,{initialSession:session()});h.c.handler=async action=>action==='session'?session():action==='phone-otp-start'?{retryAfter:60}:action==='phone-otp-check'?(verified=true,{ok:true}):{message:'Local email request accepted'};await flush();h.c.showAccount();
   assert.ok(h.get('#rider-otp-form'));assert.equal(h.calls.some(row=>row.action==='phone-otp-start'||row.action==='phone-otp-check'),false);h.safe();
   await h.click('#rider-send-otp');assert.equal(h.calls.filter(row=>row.action==='phone-otp-start').length,1);assert.equal(verified,false);assert.equal(h.calls.some(row=>row.action==='phone-otp-check'),false);
   h.get('#rider-otp-form').code.value='123456';await h.submit('#rider-otp-form');assert.equal(verified,true);assert.equal(h.get('#rider-otp-form'),null);
   await h.click('#rider-email-verify');assert.equal(h.calls.filter(row=>row.action==='email-request-verification').length,1);signedIn=false;await h.c.refreshMishwarRiderAccount();h.c.showRiderLogin();await h.click('#rider-email-recovery');assert.ok(h.get('#email-reset-request'));h.safe();
+});
+
+test('rider with unavailable SMS cannot send or confirm a code and can refresh to recover',async()=>{
+  let smsConfigured=false;const session=()=>({authenticated:true,phoneVerified:false,smsConfigured,accountKey:'a'.repeat(64)});
+  const h=harness(files.riderAuth,{initialSession:session()});h.c.handler=async()=>session();await flush();h.c.showAccount();
+  assert.match(h.get('#modal').textContent,/رسائل التحقق غير متاحة حاليًا/);
+  assert.equal(h.get('#rider-send-otp'),null);assert.equal(h.get('#rider-otp-form'),null);
+  assert.ok(h.get('#rider-logout'));assert.ok(h.get('#refresh-verification'));h.safe();
+  smsConfigured=true;await h.click('#refresh-verification');
+  assert.ok(h.get('#rider-send-otp'));assert.ok(h.get('#rider-otp-form'));
+  assert.ok(h.calls.every(row=>row.action==='session'));
 });
 
 test('privacy support instructions and request reference have English catalog coverage',()=>{

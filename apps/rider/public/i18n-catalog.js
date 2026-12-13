@@ -130,6 +130,8 @@
     'يمكنك توثيق بريدك الإلكتروني دون واتساب.':'You can verify your email without WhatsApp.',
     'يمكنك الدخول بالبريد أو الجوال واستعادة كلمة المرور عبر البريد.':'Sign in with email or phone and recover your password by email.',
     'رقمك موثّق بالفعل.':'Your number is already verified.',
+    'توثيق رقم الجوال':'Verify your mobile number',
+    'رسائل التحقق غير متاحة حاليًا. لا يمكن حجز رحلة قبل توثيق رقم الجوال.':'Verification texts are currently unavailable. Verify your mobile number before booking a ride.',
     'تم طلب إرسال الرمز. افحص رسائلك.':'The code was requested. Check your messages.',
     'راجع بريدك الإلكتروني':'Check your email',
     'استعادة كلمة المرور بالبريد':'Reset password by email',
