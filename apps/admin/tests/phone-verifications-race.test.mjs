@@ -8,7 +8,7 @@ function harness(){
  const target={isConnected:true,innerHTML:'',textContent:'',scrollTop:0,querySelector(key){if(!this.innerHTML.includes('id="'+key.slice(1)+'"'))return null;if(!nodes.has(key))nodes.set(key,{innerHTML:'',value:'',textContent:''});return nodes.get(key)}};
  const c={Map,WeakMap,JSON,Promise,fetch(){const request=deferred();pending.push(request);return request.promise},setInterval(){},document:{hidden:false,querySelector:()=>null}};
  c.window=c;vm.createContext(c);vm.runInContext(readFileSync(new URL('../public/phone-verifications.js',import.meta.url),'utf8'),c);
- const reply=(n,configured)=>pending[n].resolve({ok:true,json:async()=>({smsConfigured:configured,items:[]})});
+ const reply=(n,configured,items=[])=>pending[n].resolve({ok:true,json:async()=>({smsConfigured:configured,items})});
  return {target,pending,reply,load:()=>c.renderPhoneVerifications(target)};
 }
 test('MAIN-ADMIN older phone-verification polls cannot overwrite a newer configuration response',async()=>{
@@ -36,4 +36,20 @@ test('First load failure offers a retry without displaying server internals',asy
  assert.doesNotMatch(h.target.innerHTML,/server internal details/);
  const retry=h.target.querySelector('#sms-retry').onclick();h.reply(1,true);await retry;
  assert.match(h.target.innerHTML,/يُرسل الرمز/);assert.doesNotMatch(h.target.innerHTML,/sms-retry/);
+});
+
+test('authorization loss removes verification records and search state, even for an unreadable error body',async()=>{
+ for(const status of [401,403]){
+  const h=harness(),first=h.load();
+  h.reply(0,true,[{name:'Private fixture',phone:'0500000000',role:'rider'}]);await first;
+  const list=h.target.querySelector('#sms-accounts'),search=h.target.querySelector('#sms-query');
+  assert.match(list.innerHTML,/Private fixture/);
+  search.oninput({target:{value:'Private fixture'}});
+  const refresh=h.load();h.pending[1].resolve({ok:false,status,json:async()=>{throw Error('not JSON')}});await refresh;
+  assert.equal(list.textContent,'');
+  assert.equal(h.target.querySelector('#sms-accounts'),null);
+  assert.match(h.target.innerHTML,/لم يعد حسابك مخوّلًا/);
+  const resume=h.load();h.reply(2,true,[]);await resume;
+  assert.doesNotMatch(h.target.innerHTML,/Private fixture|0500000000/);
+ }
 });

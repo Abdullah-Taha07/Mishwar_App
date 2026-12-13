@@ -3,7 +3,8 @@
   const state={filter:'all',search:''};
   async function load(){
     const r=await fetch('/api/admin/phone-verifications',{cache:'no-store'});
-    const d=await r.json();if(!r.ok)throw Error(d.error||'تعذر تحميل حالة التوثيق');return d;
+    if(!r.ok)throw Object.assign(Error('تعذر تحميل حالة التوثيق'),{status:r.status});
+    return r.json();
   }
   let lastPayload='';const reads=new WeakMap();
   window.renderPhoneVerifications=async target=>{
@@ -19,8 +20,15 @@
         list.innerHTML=items.map(a=>`<article class="panel" style="padding:16px;margin:10px 0"><strong>${esc(a.name)}</strong><p>${a.role==='captain'?'كابتن':'راكب'} · <span dir="ltr">${esc(a.phone)}</span></p><p>${a.phone_verified_at?'✓ موثّق — '+esc(a.verification_method==='authentica_sms'?'SMS Authentica':a.verification_method||'طريقة سابقة'):a.otp_active?'بانتظار إدخال رمز SMS من المستخدم':'لم يُكمل المستخدم توثيق جواله'}</p></article>`).join('')||'<p class="empty">لا توجد حسابات بهذه الحالة.</p>';
       };
       search.oninput=e=>{state.search=e.target.value;draw()};filter.onchange=e=>{state.filter=e.target.value;draw()};target.querySelector('#sms-refresh').onclick=()=>{lastPayload='';window.renderPhoneVerifications(target)};draw();target.scrollTop=viewportScroll;
-    }catch{
+    }catch(error){
       if(!current())return;
+      if(error.status===401||error.status===403){
+        lastPayload='';state.search='';state.filter='all';
+        const list=target.querySelector('#sms-accounts');
+        if(list)list.textContent='';
+        target.innerHTML='<p role="status">لم يعد حسابك مخوّلًا لعرض بيانات التوثيق. تحقق من جلسة دخول الإدارة.</p>';
+        return;
+      }
       const notice=target.querySelector('#sms-update-status');
       if(notice&&target.querySelector('#sms-accounts')){
         notice.textContent='تعذر تحديث حالة التوثيق. النتائج المعروضة من آخر تحديث ناجح.';
