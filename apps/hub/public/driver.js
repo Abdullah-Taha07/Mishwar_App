@@ -49,6 +49,26 @@ async function change(payload){if(captainAuthBlocked||busy)return;busy=true;chan
  const result=await api(payload);if(payload.action==='available'&&data){data.available=result.available===true;window.syncCaptainGPS?.();render();}
  lastFullSync=0;window.invalidateDriverHistory?.();toast(payload.action==='available'?(result.available?'أنت متاح الآن لاستقبال الطلبات':'تم إيقاف استقبال الطلبات'):'تم تحديث البيانات');
 } catch(e){toast(e.message);if(payload.action==='available')lastFullSync=0;}finally{busy=false;await refresh(true)}}
+function openCaptainCancellation(){
+ const tripId=data?.current?.id;
+ const cancellable=()=>data?.current?.id===tripId&&['arriving','arrived'].includes(data.current.status);
+ if(!tripId||captainAuthBlocked||busy||!cancellable())return;
+ window.showTripCancellation('captain',async ({reason,detail})=>{
+  if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
+  if(busy)throw Error('انتظر اكتمال العملية الحالية.');
+  if(!cancellable())throw Error('تغيّرت الرحلة أو حالتها. ارجع وتحقق من الرحلة الحالية.');
+  busy=true;
+  changeRevision++;
+  try{
+   await api({action:'cancel',tripId,reason,detail});
+   lastFullSync=0;
+   window.invalidateDriverHistory?.();
+  }finally{
+   busy=false;
+   void refresh(true);
+  }
+ });
+}
 // The in-app marker and external navigation use the same active waypoint.
 function captainNavigationTarget(t){
  if(!t||!['arriving','arrived','riding'].includes(t.status))return null;
@@ -126,7 +146,7 @@ by('#online').onclick=async()=>{
  availabilitySaving=true;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent=data.available?'جارٍ إيقاف التوفر…':'جارٍ تحديد الموقع…';
  try{if(!data.available){const position=await window.startCaptainGPS();await change({action:'available',available:true,tripId:['arriving','arrived','riding'].includes(data.current?.status)?data.current.id:null,lat:position.lat,lng:position.lng,accuracy:position.accuracy,observedAt:position.observedAt,heading:position.heading,speed:position.speed});Promise.resolve().then(()=>window.prepareDriverAlerts?.()).catch(()=>{});}else await change({action:'available',available:false});}
  catch(e){toast(e.message)}finally{availabilitySaving=false;button.removeAttribute('aria-busy');if(data)render()}
-};document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-driver-cancel'))window.showTripCancellation('captain',async fields=>{if(busy)throw Error('انتظر اكتمال العملية الحالية');busy=true;try{await api({action:'cancel',tripId:data.current.id,...fields});lastFullSync=0;window.invalidateDriverHistory?.();busy=false;await refresh()}finally{busy=false}});if(b.hasAttribute('data-captain-profile')){profileReturn=tab;tab='profile';render();by('#driver-panel').scrollTop=0;return}if(b.dataset.tab){tab=b.dataset.tab;render();by('#driver-panel').scrollTop=0}if(b.dataset.accept)change({action:'accept',tripId:b.dataset.accept}).then(()=>{if(data?.current){tab='trip';render()}});if(b.dataset.stopAction)change({action:'trip_stop',tripId:b.dataset.stopTrip,stopIndex:Number(b.dataset.stopIndex),phase:b.dataset.stopAction});if(b.dataset.destinationDecision)change({action:'destination_decide',tripId:b.dataset.destinationTrip,changeId:b.dataset.destinationChange,accept:b.dataset.destinationDecision==='accept'});if(b.dataset.status)void submitTripStatus(b.dataset.status);if(b.dataset.walletForm)walletForm(b.dataset.walletForm)});
+};document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-driver-cancel'))openCaptainCancellation();if(b.hasAttribute('data-captain-profile')){profileReturn=tab;tab='profile';render();by('#driver-panel').scrollTop=0;return}if(b.dataset.tab){tab=b.dataset.tab;render();by('#driver-panel').scrollTop=0}if(b.dataset.accept)change({action:'accept',tripId:b.dataset.accept}).then(()=>{if(data?.current){tab='trip';render()}});if(b.dataset.stopAction)change({action:'trip_stop',tripId:b.dataset.stopTrip,stopIndex:Number(b.dataset.stopIndex),phase:b.dataset.stopAction});if(b.dataset.destinationDecision)change({action:'destination_decide',tripId:b.dataset.destinationTrip,changeId:b.dataset.destinationChange,accept:b.dataset.destinationDecision==='accept'});if(b.dataset.status)void submitTripStatus(b.dataset.status);if(b.dataset.walletForm)walletForm(b.dataset.walletForm)});
 function walletForm(kind){const target=by('#wallet-form');if(kind==='destination'){target.innerHTML=`<form class="driver-form" id="destination-form"><h3>وسيلة استلام الأرباح</h3><label>الوسيلة<select name="method"><option value="bank">حساب بنكي سعودي</option><option value="stc">محفظة stc</option><option value="barq">محفظة برق</option></select></label><label>اسم صاحب الحساب<input name="holderName" required minlength="6" maxlength="100" value="${escapeHtml(data.captain.name)}"></label><label>الآيبان أو رقم جوال المحفظة<input name="value" required dir="ltr" maxlength="40" placeholder="SA… أو 05…"></label><p class="hint">الإضافة لا تعني دعم تحويل تلقائي للمزود؛ تراجع الإدارة الملكية وتنفذ التسوية بالطريقة المتاحة.</p><button class="primary">إرسال للمراجعة</button></form>`;by('#destination-form').onsubmit=e=>{e.preventDefault();change({action:'destination',...Object.fromEntries(new FormData(e.target))})}}else{if(data.wallet.balance<5000||data.suspended){toast('السحب متاح للحساب غير المعلق برصيد ٥٠ ريالًا أو أكثر');return}const verified=data.destinations.filter(d=>d.verified);target.innerHTML=`<form class="driver-form" id="withdraw-form"><h3>طلب سحب</h3><label>وسيلة الاستلام<select name="destinationId" required><option value="">اختر وسيلة راجعتها الإدارة</option>${verified.map(d=>`<option value="${d.id}">${methods[d.method]} · •••• ${escapeHtml(d.account_value.slice(-4))}</option>`).join('')}</select></label><label>المبلغ بالريال<input name="amount" type="number" min="1" max="${Math.max(0,data.wallet.balance/100)}" step="0.01" required></label><p class="hint">يحجز المبلغ من رصيدك حتى مراجعة الطلب. التحويل الفعلي لا يحدث تلقائيًا.</p><button class="primary" ${data.suspended||!verified.length||data.wallet.balance<5000?'disabled':''}>إرسال طلب السحب</button></form>`;by('#withdraw-form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));change({action:'withdraw',requestId:crypto.randomUUID(),destinationId:f.destinationId,amount:Math.round(Number(f.amount)*100)})}}target.scrollIntoView({behavior:'smooth',block:'center'})}
 if(typeof L!=='undefined'){map=L.map('driver-map',{zoomControl:false,inertia:true,zoomSnap:0.5,wheelDebounceTime:40}).setView([24.7136,46.6753],13);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);new ResizeObserver(()=>map.invalidateSize()).observe(by('.driver-map'))}by('#driver-location').onclick=()=>navigator.geolocation?.getCurrentPosition(p=>map?.setView([p.coords.latitude,p.coords.longitude],16),()=>toast('تعذر تحديد الموقع'));
 document.addEventListener('click',async event=>{
