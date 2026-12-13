@@ -121,7 +121,7 @@
             html += '<form id="captain-otp-form" class="form-grid"><div class="field wide"><label>رمز التحقق</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" required dir="ltr"></div><button class="primary wide">تأكيد الرمز</button></form>';
             html += '<p id="captain-otp-status" role="status"></p>';
         } else {
-            html += '<p>خدمة الرسائل غير مهيأة حاليًا. تواصل مع الإدارة للتحقق اليدوي.</p>';
+            html += '<p>إرسال رمز التحقق غير متاح حاليًا. لا يمكن إكمال التسجيل قبل توثيق رقم الجوال. جرّب تحديث الحالة لاحقًا.</p>';
         }
         html += '<button class="primary" id="refresh-account">تحديث الحالة</button><button class="text-link" id="logout-account">تسجيل الخروج</button>';
         root().innerHTML = html;
