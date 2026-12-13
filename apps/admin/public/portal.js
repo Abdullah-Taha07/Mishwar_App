@@ -117,9 +117,15 @@ async function readAdminTripDetail(view){
  if(view.pending||document.hidden||navigator.onLine===false)return;
  view.pending=true;
  const controller=view.controller=new AbortController();
+ // Bound the whole read, including adapters or response bodies that ignore abort.
+ let onAbort;
+ const interrupted=new Promise((_,reject)=>{
+  onAbort=()=>reject(Error('Trip read interrupted'));
+  controller.signal.addEventListener('abort',onAbort,{once:true});
+ });
  const timeout=view.deadline=setTimeout(()=>controller.abort(),25000);
  try{
-  const [t,extras]=await Promise.all([api('operations/trips?id='+encodeURIComponent(view.id),{signal:controller.signal}),api('trip-extras?id='+encodeURIComponent(view.id),{signal:controller.signal})]);
+  const [t,extras]=await Promise.race([interrupted,Promise.all([api('operations/trips?id='+encodeURIComponent(view.id),{signal:controller.signal}),api('trip-extras?id='+encodeURIComponent(view.id),{signal:controller.signal})])]);
   if(!currentAdminTripDetail(view)||view.controller!==controller)return;
   if(controller.signal.aborted||navigator.onLine===false)throw Error('Trip read interrupted');
   if(t.id!==view.id)throw Error('تعذر مطابقة بيانات الرحلة المطلوبة.');
@@ -134,6 +140,7 @@ async function readAdminTripDetail(view){
   if(message)message.textContent='تعذر تحديث تفاصيل الرحلة. أعد المحاولة؛ لن تنفذ القراءة حجزًا أو دفعة.';
  }finally{
   clearTimeout(timeout);
+  controller.signal.removeEventListener('abort',onAbort);
   if(view.controller===controller){
    view.pending=false;view.controller=null;view.deadline=null;
    if(currentAdminTripDetail(view)&&navigator.onLine!==false)view.timer=setTimeout(()=>readAdminTripDetail(view),8000);

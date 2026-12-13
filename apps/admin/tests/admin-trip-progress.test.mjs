@@ -126,3 +126,22 @@ test('offline cancels the old admin trip read and reconnect shows only the fresh
  assert.doesNotMatch(h.tracking.innerHTML,/قياس GPS حديث|4 دقيقة/);
  assert.equal([...h.timers.values()].filter(v=>v.ms===8000).length,1);
 });
+
+test('a hung trip detail response releases the refresh and cannot overwrite a later completed ride',async()=>{
+ const h=harness();await h.open();
+ const stuck=deferred();
+ h.state.handler=path=>path.startsWith('trip-extras')?stuck.promise:undefined;
+ const refreshing=h.poll();await flush();
+ const deadline=[...h.timers.values()].find(v=>v.ms===25000);
+ assert.ok(deadline);
+ deadline.fn();
+ await refreshing;
+ assert.match(h.error.textContent,/تعذر تحديث/);
+ assert.doesNotMatch(h.tracking.innerHTML,/قياس GPS حديث|4 دقيقة/);
+ h.state.handler=null;h.state.current.status='completed';
+ await h.poll();
+ assert.match(h.root.innerHTML,/مكتملة/);
+ stuck.resolve({ratings:[],context:null});await flush();
+ assert.match(h.root.innerHTML,/مكتملة/);
+ assert.equal(h.error.textContent,'');
+});
