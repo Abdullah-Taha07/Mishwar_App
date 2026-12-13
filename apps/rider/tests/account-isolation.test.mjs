@@ -859,3 +859,30 @@ test('reservation review rejects a discounted or expired quote',async()=>{
     assert.equal(h.c.getMishwarReservationReview(),null);
   }
 });
+
+test('a proposed fare is not displayed as a category price before the server accepts it', async()=>{
+  const h=harness({ride:null});await flush();h.c.carArt=()=>'';
+  h.c.pickupPoint={lat:24.7,lng:46.6,name:'Pickup',source:'manual'};
+  h.c.state.destination={lat:24.71,lng:46.61,name:'Destination'};
+  h.c.state.stage='select';
+  const rejected=deferred(), accepted=deferred();
+  let attempts=0;
+  h.state.handler=(_,body)=>body?.action==='live_quote'&&body.customFare===2300
+    ? (++attempts===1?rejected.promise:accepted.promise):undefined;
+  await h.c.getMishwarBookingQuote();
+  const form=h.node('#my-fare-form');
+  await h.click('data-my-fare');
+  form.onsubmit({preventDefault(){},target:{amount:{value:'23'}}});
+  const html=()=>h.node('#panel').innerHTML;
+  const category=()=>html().split('data-tier="economy"')[1].split('</button>')[0];
+  assert.doesNotMatch(category(),/23[.]00/);
+  assert.match(html(),/اقتراح بانتظار التسعير/);
+  rejected.resolve(response({error:'Route unavailable',accountKey:A},400));
+  await flush();
+  assert.match(category(),/غير متاح/);
+  assert.match(html(),/data-action="book"[^>]*disabled/);
+  await h.click('data-refresh-quote');await flush();
+  accepted.resolve(response({id:'custom-quote',accountKey:A,custom:true,category:'economy',payable:2300,expiresAt:'2030-01-01T00:00:00Z',offers:[{category:'economy',payable:2400}],route:null}));await flush();
+  assert.match(category(),/23[.]00/);
+  assert.equal(h.calls.some(x=>x.body?.action==='live_book'),false);
+});
