@@ -43,3 +43,27 @@ test('Authentica v2 verified result is recognized, not confused with transport s
     assert.equal(await verifyAuthenticaOtp(env,'+966500000000','1234'),false);
   }finally{globalThis.fetch=original}
 });
+
+test('Captain pending screen explains disabled SMS without promising a manual path', async () => {
+  const script=readFileSync(new URL('../public/captain-auth.js',import.meta.url),'utf8');
+  const app={innerHTML:''}, back={}, refresh={}, logout={};
+  const elements={'#app':app,'#captain-pending-back':back,'#refresh-account':refresh,'#logout-account':logout};
+  const document={body:{classList:{remove(){}}},querySelector:q=>elements[q]||null};
+  const requests=[], navigations=[], window={};
+  const location={reload:()=>navigations.push('refresh'),replace:path=>navigations.push(path)};
+  async function fetch(url) {
+    requests.push(url);
+    return Response.json(url.endsWith('/session')
+      ? {authenticated:true,phoneVerified:false,smsConfigured:false,profile:{name:'QA',phone:'+966500000000'}}
+      : {ok:true});
+  }
+  runInNewContext(script,{URLSearchParams,window,document,location,fetch});
+  assert.equal(await window.ensureCaptainAccount(),false);
+  assert.match(app.innerHTML,/إرسال رمز التحقق غير متاح حاليًا/);
+  assert.match(app.innerHTML,/لا يمكن إكمال التسجيل قبل توثيق رقم الجوال/);
+  assert.doesNotMatch(app.innerHTML,/التحقق اليدوي|captain-send-otp|captain-otp-form/);
+  refresh.onclick();
+  await logout.onclick();
+  assert.deepEqual(requests,['/api/auth/session','/api/auth/logout']);
+  assert.deepEqual(navigations,['refresh','/launch?login=1#login']);
+});
