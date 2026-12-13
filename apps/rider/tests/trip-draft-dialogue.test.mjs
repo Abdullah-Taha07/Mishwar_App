@@ -307,3 +307,29 @@ test('a delayed microphone availability check cannot start after leaving the scr
   assert.equal(f.field('[data-draft-mic]').textContent,'تكلّم');
   assert.match(f.field('[data-voice-status]').textContent,/توقف الصوت/);
 });
+
+test('rider can stop the spoken reply without starting a duplicate or stopping the written draft',()=>{
+  const f=voiceHarness();
+  f.input.value='المطار الحين';f.turn();
+  f.listen();assert.equal(f.field('[data-draft-listen]').textContent,'أوقف الرد');
+  f.speech[0].onstart();assert.match(f.field('[data-voice-status]').textContent,/تشغيل الرد/);
+  f.listen();assert.equal(f.speech.length,1);assert.equal(f.stops(),1);
+  assert.equal(f.field('[data-draft-listen]').textContent,'اسمع الرد');
+  assert.equal(f.field('[data-draft-value="destination"]').textContent,'المطار');
+  f.speech[0].onend();assert.match(f.field('[data-voice-status]').textContent,/توقفت/);
+  assert.equal(f.timers.size,0);
+});
+
+test('stalled spoken reply returns control and stale callbacks cannot overwrite a retry',()=>{
+  const f=voiceHarness();
+  f.listen();assert.equal([...f.timers.values()][0].delay,6000);
+  f.expire();assert.equal(f.stops(),1);
+  assert.match(f.field('[data-voice-status]').textContent,/تأخرت/);
+  f.listen();assert.equal(f.speech.length,2);
+  f.speech[0].onstart();f.speech[0].onend();
+  assert.match(f.field('[data-voice-status]').textContent,/بدء قراءة/);
+  f.speech[1].onstart();assert.equal([...f.timers.values()][0].delay,30000);
+  f.expire();assert.equal(f.stops(),2);
+  assert.equal(f.field('[data-draft-listen]').textContent,'اسمع الرد');
+  assert.equal(f.timers.size,0);
+});

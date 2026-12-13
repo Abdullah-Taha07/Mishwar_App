@@ -20,16 +20,20 @@
     const Recognition=window.SpeechRecognition;
     const unavailable='الصوت العربي المحلي غير متاح هنا. تقدر تكمل بالكتابة.';
     const failed='تعذّر تشغيل الصوت المحلي. تقدر تكمل بالكتابة.';
-    let recognition=null, utterance=null, epoch=0, micTimer=null;
+    let recognition=null, utterance=null, epoch=0, micTimer=null, replyTimer=null;
     function resetMic(){
       if(micTimer!==null)clearTimeout(micTimer);
       micTimer=null;mic.textContent='تكلّم';
+    }
+    function clearReply(){
+      if(replyTimer!==null)clearTimeout(replyTimer);
+      replyTimer=null;utterance=null;listen.textContent='اسمع الرد';
     }
     function stop(){
       epoch++;
       resetMic();
       if(recognition){const active=recognition;recognition=null;try{active.abort();}catch{}}
-      if(utterance){utterance=null;try{synth.cancel();}catch{}}
+      if(utterance){clearReply();try{synth.cancel();}catch{}}
       mic.disabled=false;
       status.textContent='';
     }
@@ -95,6 +99,7 @@
     };
     listen.onclick=event=>{
       if(!event.isTrusted||!panel.open||document.hidden)return;
+      if(utterance){stop();status.textContent='توقفت قراءة الرد.';return;}
       stop();
       try{
         const voices=(synth?.getVoices()||[]).filter(voice=>voice.localService===true&&/^ar(?:-|$)/i.test(voice.lang));
@@ -104,10 +109,23 @@
         const reply=new window.SpeechSynthesisUtterance(message);
         reply.voice=voice;reply.lang=voice.lang;
         utterance=reply;
-        reply.onend=()=>{if(utterance===reply){utterance=null;status.textContent='';}};
-        reply.onerror=()=>{if(utterance===reply){utterance=null;status.textContent=failed;}};
-        status.textContent='تشغيل الرد…';synth.speak(reply);
-      }catch{utterance=null;status.textContent=failed;}
+        const stalled=()=>{
+          if(utterance!==reply)return;
+          stop();
+          status.textContent='تأخرت قراءة الرد. تقدر تقرأه أو تعيد تشغيله.';
+        };
+        reply.onstart=()=>{
+          if(utterance!==reply)return;
+          clearTimeout(replyTimer);
+          replyTimer=setTimeout(stalled,30000);
+          status.textContent='تشغيل الرد…';
+        };
+        reply.onend=()=>{if(utterance===reply){clearReply();status.textContent='';}};
+        reply.onerror=()=>{if(utterance===reply){clearReply();status.textContent=failed;}};
+        replyTimer=setTimeout(stalled,6000);
+        listen.textContent='أوقف الرد';
+        status.textContent='جارٍ بدء قراءة الرد…';synth.speak(reply);
+      }catch{stop();status.textContent=failed;}
     };
     panel.addEventListener('mishwar-voice-background',()=>{
       if(!recognition&&!utterance&&micTimer===null)return;
