@@ -166,7 +166,8 @@ function voiceHarness({support='available',localVoice=true}={}){
   box.window=box;
   vm.runInContext(read('trip-draft-entry.js'),box);
   handlers.get('click')({target:{closest:()=>({})}});
-  return {input,field,speech,requests,handlers,timers,expire(){for(const t of [...timers.values()])t.fn();},active:()=>active,stops:()=>stops,enquiries:()=>enquiries,
+  return {input,field,speech,requests,handlers,timers,
+    visible(value){box.document.hidden=!value;handlers.get('visibilitychange')();},expire(){for(const t of [...timers.values()])t.fn();},active:()=>active,stops:()=>stops,enquiries:()=>enquiries,
     mic:(trusted=true)=>field('[data-draft-mic]').onclick({isTrusted:trusted}),
     listen:()=>field('[data-draft-listen]').onclick({isTrusted:true}),
     turn:()=>form.submit({preventDefault(){}}),
@@ -275,4 +276,34 @@ test('mic stays recoverable even when the browser never signals that capture end
   assert.match(f.field('[data-voice-status]').textContent,/انتهى وقت الاستماع/);
   assert.equal(f.timers.size,0);
   await f.mic();assert.equal(f.enquiries(),2);
+});
+
+test('backgrounding silences the local microphone and playback, retaining the rider draft',async()=>{
+  const f=voiceHarness();
+  f.input.value='المطار بكرة الساعة سبعة';f.turn();
+  await f.mic();
+  const before=f.stops();
+  f.visible(false);
+  assert.equal(f.stops(),before+1);
+  assert.equal(f.timers.size,0);
+  f.result('الوجهة محطة المترو');
+  assert.equal(f.input.value,'');
+  assert.equal(f.field('[data-draft-value="destination"]').textContent,'المطار');
+  f.visible(true);assert.equal(f.enquiries(),1);
+  f.listen();assert.equal(f.speech.length,1);
+  f.handlers.get('pagehide')();
+  assert.equal(f.stops(),before+2);
+  f.speech[0].onend();
+  assert.match(f.field('[data-voice-status]').textContent,/توقف الصوت/);
+});
+
+test('a delayed microphone availability check cannot start after leaving the screen',async()=>{
+  let allow;
+  const f=voiceHarness({support:new Promise(resolve=>{allow=resolve;})});
+  const capture=f.mic();
+  f.visible(false);f.visible(true);
+  allow('available');await capture;
+  assert.equal(f.active(),null);
+  assert.equal(f.field('[data-draft-mic]').textContent,'تكلّم');
+  assert.match(f.field('[data-voice-status]').textContent,/توقف الصوت/);
 });

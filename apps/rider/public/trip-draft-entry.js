@@ -29,12 +29,12 @@
       epoch++;
       resetMic();
       if(recognition){const active=recognition;recognition=null;try{active.abort();}catch{}}
-      if(utterance){utterance=null;synth.cancel();}
+      if(utterance){utterance=null;try{synth.cancel();}catch{}}
       mic.disabled=false;
       status.textContent='';
     }
     mic.onclick=async event=>{
-      if(!event.isTrusted||!panel.open)return;
+      if(!event.isTrusted||!panel.open||document.hidden)return;
       if(micTimer!==null){stop();status.textContent='توقف الاستماع. تقدر تكمل بالكتابة.';return;}
       stop();
       const attempt=epoch, initialInput=input.value;
@@ -94,7 +94,7 @@
       }
     };
     listen.onclick=event=>{
-      if(!event.isTrusted||!panel.open)return;
+      if(!event.isTrusted||!panel.open||document.hidden)return;
       stop();
       try{
         const voices=(synth?.getVoices()||[]).filter(voice=>voice.localService===true&&/^ar(?:-|$)/i.test(voice.lang));
@@ -109,6 +109,11 @@
         status.textContent='تشغيل الرد…';synth.speak(reply);
       }catch{utterance=null;status.textContent=failed;}
     };
+    panel.addEventListener('mishwar-voice-background',()=>{
+      if(!recognition&&!utterance&&micTimer===null)return;
+      stop();
+      status.textContent='توقف الصوت عند مغادرة الشاشة. اضغط تكلّم أو اسمع الرد للبدء مجددًا.';
+    });
     return stop;
   }
   function open(trigger){
@@ -167,5 +172,8 @@
     const trigger=event.target.closest?.('[data-open-trip-draft]');
     if(trigger)open(trigger);
   });
+  const stopBackgroundAudio=()=>{if(dialog?.open)dialog.dispatchEvent(new Event('mishwar-voice-background'));};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopBackgroundAudio();});
+  window.addEventListener('pagehide',stopBackgroundAudio);
   window.addEventListener('mishwar-account-reset',()=>{interaction.clear();opener=null;if(dialog?.open){dialog.dispatchEvent(new Event('mishwar-stop-voice'));dialog.close();}});
 })();
