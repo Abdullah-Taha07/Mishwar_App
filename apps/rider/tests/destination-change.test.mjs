@@ -103,7 +103,7 @@ test('rider gateway forwards destination actions using only its cookie identity 
 function captainHarness(){
  const source=readFileSync(new URL('../../hub/public/driver.js',import.meta.url),'utf8'),changes=[],listeners=new Map();let language='ar';
  const cash={id:'cash-received',checked:false,value:''},online={setAttribute(){}},panel={scrollTop:0,dataset:{},querySelectorAll:selector=>selector==='input[id]'?[cash]:[],querySelector:()=>null,set innerHTML(value){this.html=value;cash.checked=false}};
- const sandbox={Date,Number,Object,String,Math,JSON,data:{current:trip(),available:true,wallet:{balance:0},requests:[],captain:{name:'Captain'}},tab:'trip',busy:false,availabilitySaving:false,by:selector=>selector==='#online'?online:selector==='#driver-panel'?panel:selector==='#cash-received'?cash:null,money:value=>(value/100).toFixed(2),escapeHtml:value=>String(value??'').replaceAll('<','&lt;'),methods:{cash:'cash'},document:{body:{classList:{toggle(){}},dataset:{}},querySelectorAll:()=>[],getElementById:id=>id===cash.id?cash:null,addEventListener:(name,fn)=>listeners.set(name,fn)},window:{MishwarLang:{get:()=>language}},change:async payload=>{changes.push(payload)},walletForm(){},render(){}};
+ const sandbox={Date,Number,Object,String,Math,JSON,data:{current:trip(),available:true,wallet:{balance:0},requests:[],captain:{name:'Captain'}},tab:'trip',busy:false,captainAuthBlocked:false,availabilitySaving:false,by:selector=>selector==='#online'?online:selector==='#driver-panel'?panel:selector==='#cash-received'?cash:null,money:value=>(value/100).toFixed(2),escapeHtml:value=>String(value??'').replaceAll('<','&lt;'),methods:{cash:'cash'},document:{body:{classList:{toggle(){}},dataset:{}},querySelectorAll:()=>[],getElementById:id=>id===cash.id?cash:null,addEventListener:(name,fn)=>listeners.set(name,fn)},window:{MishwarLang:{get:()=>language}},change:async payload=>{changes.push(payload)},walletForm(){},render(){}};
  vm.createContext(sandbox);const begin=source.indexOf('function captainNavigationTarget('),end=source.indexOf("by('#online').onclick",begin);assert.ok(begin>0&&end>begin);vm.runInContext(source.slice(begin,end),sandbox);
  const listenerBegin=source.indexOf("document.addEventListener('click',e=>{const b="),listenerEnd=source.indexOf('\nfunction walletForm(',listenerBegin);vm.runInContext(source.slice(listenerBegin,listenerEnd),sandbox);
  return {c:sandbox,cash,panel,changes,language:value=>{language=value},render:()=>vm.runInContext('render()',sandbox),card:t=>vm.runInContext('destinationChangeCard('+JSON.stringify(t)+')',sandbox),click:dataset=>listeners.get('click')({target:{closest:()=>({dataset,hasAttribute:()=>false})}})};
@@ -118,4 +118,9 @@ test('captain gets explicit immutable request decisions and never an accept cont
 test('a changed cash total clears earlier cash acknowledgement and completion submits the displayed amount and revision',()=>{
  const h=captainHarness();h.render();h.cash.checked=true;h.render();assert.equal(h.cash.checked,true);h.c.data.current.cash_due_halalas=2100;h.c.data.current.destinationRevision='accepted-change';h.render();assert.equal(h.cash.checked,false);h.cash.checked=true;h.click({status:'completed'});assert.equal(h.changes[0].cashReceived,true);assert.equal(h.changes[0].cashAmount,2100);assert.equal(h.changes[0].destinationRevision,'accepted-change');
  h.c.data.current={...h.c.data.current,id:'trip-2'};h.render();assert.equal(h.cash.checked,false);
+});
+
+test('captain cannot submit trip completion after the session ends',()=>{
+ const h=captainHarness();h.render();h.cash.checked=true;h.c.captainAuthBlocked=true;
+ h.click({status:'completed'});assert.equal(h.changes.length,0);
 });
