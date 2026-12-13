@@ -107,3 +107,22 @@ test('an ETA for another trip, old sensor sample, wrong phase, unknown provider 
   const t=trip();mutate(t);assert.doesNotMatch(h.c.adminTripTracking(t),/4 دقيقة/);assert.match(h.c.adminTripTracking(t),/وقت الوصول غير متاح/);
  }
 });
+
+test('offline cancels the old admin trip read and reconnect shows only the fresh response',async()=>{
+ const h=harness();await h.open();
+ const old=deferred();h.state.handler=path=>path.startsWith('operations/')?old.promise:undefined;
+ const hanging=h.poll();await flush();
+ const oldRead=h.calls.filter(call=>call.path.startsWith('operations/')).at(-1);
+ h.c.navigator.onLine=false;h.event('offline');
+ assert.equal(oldRead.options.signal.aborted,true);
+ assert.match(h.error.textContent,/انقطع الاتصال/);
+ assert.doesNotMatch(h.tracking.innerHTML,/قياس GPS حديث|4 دقيقة/);
+ h.state.handler=null;h.state.current.status='completed';
+ h.c.navigator.onLine=true;h.event('online');await flush();
+ assert.match(h.root.innerHTML,/مكتملة/);
+ assert.match(h.tracking.innerHTML,/التتبع مغلق/);
+ old.resolve(trip());await hanging;
+ assert.match(h.root.innerHTML,/مكتملة/);
+ assert.doesNotMatch(h.tracking.innerHTML,/قياس GPS حديث|4 دقيقة/);
+ assert.equal([...h.timers.values()].filter(v=>v.ms===8000).length,1);
+});

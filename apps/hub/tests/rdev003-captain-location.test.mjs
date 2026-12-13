@@ -95,8 +95,29 @@ test('RDEV-003 enabling availability binds its sensor measurement to the active 
  assert.ok(begin>=0&&end>begin,'Execute the actual captain availability handler');
  for(const status of ['arriving','arrived','riding','completed',null]){
   const button={setAttribute(){},removeAttribute(){}},measurement={lat:24.7,lng:46.6,accuracy:5,observedAt:new Date(1700000000000).toISOString(),heading:0,speed:0};let submitted;
-  const c={data:{available:false,current:status?{id:'trip-bound',status}:null},busy:false,availabilitySaving:false,by:()=>button,window:{startCaptainGPS:async()=>measurement},change:async body=>{submitted=body},render(){},toast(message){assert.fail(message)},Promise};
+  const c={data:{available:false,current:status?{id:'trip-bound',status}:null},busy:false,availabilitySaving:false,captainAuthBlocked:false,document:{hidden:false},by:()=>button,window:{startCaptainGPS:async()=>measurement},change:async body=>{submitted=body},render(){},toast(message){assert.fail(message)},Promise};
   vm.createContext(c);vm.runInContext(file.slice(begin,end+2),c);await button.onclick();
   assert.equal(submitted.tripId,['arriving','arrived','riding'].includes(status)?'trip-bound':null);assert.equal(submitted.observedAt,measurement.observedAt);assert.equal(submitted.heading,0);
+ }
+});
+
+test('only accepted captain availability beeps; leaving while locating sends nothing',async()=>{
+ const source=readFileSync(new URL('../public/driver.js',import.meta.url),'utf8');
+ const start=source.indexOf("by('#online').onclick=async()=>{"),end=source.indexOf("};document.addEventListener('click'",start);
+ for(const mode of ['rejected','confirmed','hidden','signed-out','suspended']){
+  let release,requests=0,beeps=0;
+  const button={setAttribute(){},removeAttribute(){}};
+  const c={data:{available:false,current:null},captainAuthBlocked:false,availabilitySaving:false,busy:false,
+   document:{hidden:false},by:()=>button,render(){},toast(message){assert.fail(message);},
+   window:{startCaptainGPS:()=>new Promise(r=>{release=r;}),prepareDriverAlerts(){beeps++;}},
+   change:async()=>{requests++;return c.data.available=mode==='confirmed';}};
+  vm.createContext(c);vm.runInContext(source.slice(start,end+2),c);
+  const enabling=button.onclick();
+  if(mode==='hidden')c.document.hidden=true;
+  if(mode==='signed-out'){c.captainAuthBlocked=true;c.data=null;}
+  if(mode==='suspended')c.data.suspended=true;
+  release({lat:24.7,lng:46.6});await enabling;
+  assert.equal(requests,['rejected','confirmed'].includes(mode)?1:0,mode);
+  assert.equal(beeps,mode==='confirmed'?1:0,mode);
  }
 });

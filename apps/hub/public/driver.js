@@ -19,19 +19,64 @@ function haltDriverForAuthorization(status){
 async function api(payload,options={}){
   if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
   const r=await fetch('/api/driver',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),...(options.signal?{signal:options.signal}:{})});
+  if(options.signal?.aborted)throw options.signal.reason;
   if(r.status===401||r.status===403){haltDriverForAuthorization(r.status);throw Error('انتهت الجلسة أو لم يعد الحساب مخولًا. سجّل الدخول من جديد.');}
   let d;
   try{d=await r.json()}catch{throw Error('استجابة الخادم ليست JSON صالحة.');}
+  if(options.signal?.aborted)throw options.signal.reason;
   if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
   if(!r.ok)throw Error(d.error||'تعذر تنفيذ العملية');
   return d;
 }
 let lastFullSync=0,changeRevision=0,refreshQueued=false,availabilitySaving=false;
-async function refresh(force=false){if(captainAuthBlocked)return;if(polling||busy){if(force)refreshQueued=true;return}polling=true;const revision=changeRevision;try{const full=force||!data||Date.now()-lastFullSync>15000;const next=await api({action:full?'session':'watch'});if(revision!==changeRevision)return;if(full){data={...next,walletBalance:next.wallet.balance};lastFullSync=Date.now()}else{const changed=data.current?.id!==next.current?.id||data.current?.status!==next.current?.status||data.wallet.balance!==next.walletBalance;data={...data,...next,wallet:{...data.wallet,balance:next.walletBalance}};if(changed){lastFullSync=0;window.invalidateDriverHistory?.()}}window.syncCaptainGPS?.();window.syncDriverOffers?.(data.requests);window.updateCaptainLiveMap?.(data.current);const nextView=JSON.stringify({...data,current:data.current?Object.fromEntries(Object.entries(data.current).filter(([k])=>!k.startsWith('driver_'))):null});if(nextView!==lastView){lastView=nextView;if(window.mishwarIsDraggingSheet?.())window.mishwarDriverRenderPending=true;else render()}}catch(e){if(!captainAuthBlocked&&navigator.onLine)toast(e.message)}finally{polling=false;if(refreshQueued&&!busy){refreshQueued=false;queueMicrotask(()=>refresh(true))}}}
-async function change(payload){if(captainAuthBlocked||busy)return;busy=true;changeRevision++;try{
+// Bound status reads only. Captain actions are sent once and are never
+// replayed as a side effect of a slow or disconnected status connection.
+async function readDriverStatus(action){
+ const controller=new AbortController();
+ let timer;
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{
+   const error=Error('تأخر تحديث الطلبات. سنحاول جلب الحالة مرة أخرى.');
+   error.name='TimeoutError';reject(error);controller.abort(error);
+  },10000);
+ });
+ try{return await Promise.race([api({action},{signal:controller.signal}),deadline]);}
+ finally{clearTimeout(timer);}
+}
+
+async function refresh(force=false){if(captainAuthBlocked)return;if(polling||busy){if(force)refreshQueued=true;return}polling=true;const revision=changeRevision;try{const full=force||!data||Date.now()-lastFullSync>15000;const next=await readDriverStatus(full?'session':'watch');if(revision!==changeRevision)return;if(full){data={...next,walletBalance:next.wallet.balance};lastFullSync=Date.now()}else{const changed=data.current?.id!==next.current?.id||data.current?.status!==next.current?.status||data.wallet.balance!==next.walletBalance;data={...data,...next,wallet:{...data.wallet,balance:next.walletBalance}};if(changed){lastFullSync=0;window.invalidateDriverHistory?.()}}window.syncCaptainGPS?.();window.syncDriverOffers?.(data.requests);window.updateCaptainLiveMap?.(data.current);const nextView=JSON.stringify({...data,current:data.current?Object.fromEntries(Object.entries(data.current).filter(([k])=>!k.startsWith('driver_'))):null});if(nextView!==lastView){lastView=nextView;if(window.mishwarIsDraggingSheet?.())window.mishwarDriverRenderPending=true;else render()}}catch(e){if(!captainAuthBlocked&&navigator.onLine)toast(e.message)}finally{polling=false;if(refreshQueued&&!busy){refreshQueued=false;queueMicrotask(()=>refresh(true))}}}
+async function change(payload){if(captainAuthBlocked||busy)return false;busy=true;changeRevision++;try{
  const result=await api(payload);if(payload.action==='available'&&data){data.available=result.available===true;window.syncCaptainGPS?.();render();}
  lastFullSync=0;window.invalidateDriverHistory?.();toast(payload.action==='available'?(result.available?'أنت متاح الآن لاستقبال الطلبات':'تم إيقاف استقبال الطلبات'):'تم تحديث البيانات');
-} catch(e){toast(e.message);if(payload.action==='available')lastFullSync=0;}finally{busy=false;await refresh(true)}}
+ return true;
+} catch(e){toast(e.message);if(payload.action==='available')lastFullSync=0;return false;}finally{busy=false;await refresh(true)}}
+async function acceptCaptainOffer(tripId){
+ if(!tripId||busy||captainAuthBlocked||tab!=='requests')return;
+ const accepted=await change({action:'accept',tripId});
+ if(!accepted||captainAuthBlocked||data?.current?.id!==tripId||tab!=='requests')return;
+ tab='trip';
+ render();
+}
+function openCaptainCancellation(){
+ const tripId=data?.current?.id;
+ const cancellable=()=>data?.current?.id===tripId&&['arriving','arrived'].includes(data.current.status);
+ if(!tripId||captainAuthBlocked||busy||!cancellable())return;
+ window.showTripCancellation('captain',async ({reason,detail})=>{
+  if(captainAuthBlocked)throw Error('انتهت جلسة الكابتن؛ سجّل الدخول من جديد.');
+  if(busy)throw Error('انتظر اكتمال العملية الحالية.');
+  if(!cancellable())throw Error('تغيّرت الرحلة أو حالتها. ارجع وتحقق من الرحلة الحالية.');
+  busy=true;
+  changeRevision++;
+  try{
+   await api({action:'cancel',tripId,reason,detail});
+   lastFullSync=0;
+   window.invalidateDriverHistory?.();
+  }finally{
+   busy=false;
+   void refresh(true);
+  }
+ });
+}
 // The in-app marker and external navigation use the same active waypoint.
 function captainNavigationTarget(t){
  if(!t||!['arriving','arrived','riding'].includes(t.status))return null;
@@ -48,6 +93,25 @@ function navigationLink(t){
 }
 const destinationText=(ar,en)=>window.MishwarLang?.get()==='en'?en:ar;
 let cashConfirmationTrip=null,cashConfirmationAmount=null;
+function normalizeTripStartPin(value){
+ return String(value??'').trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<='٩'?0x660:0x6f0)));
+}
+function submitTripStatus(status){
+ const current=data?.current;
+ if(!current||busy||captainAuthBlocked)return;
+ let pin;
+ if(status==='riding'&&current.pinRequired){
+  const input=by('#trip-start-pin');
+  pin=normalizeTripStartPin(input?.value);
+  if(!/^[0-9]{4}$/.test(pin)){
+   toast('أدخل رمز بدء الرحلة المكوّن من أربعة أرقام من الراكب.');
+   input?.focus();
+   return;
+  }
+ }
+ return change({action:'trip_status',tripId:current.id,status,cashReceived:by('#cash-received')?.checked===true,
+  cashAmount:current.cash_due_halalas,destinationRevision:current.destinationRevision||null,...(pin?{pin}:{})});
+}
 function destinationChangeCard(t){
  const c=t.destinationChange;if(!c||['quoted','unavailable'].includes(c.status))return '';
  const pending=c.status==='pending'&&['arriving','arrived','riding'].includes(t.status),fresh=Date.parse(c.expiresAt)>Date.now();
@@ -72,7 +136,7 @@ function captainTripScreen(t){
  const steps=['الوصول للراكب','بدء المشوار','إنهاء المشوار'];
  const status=({arriving:'في الطريق للراكب',arrived:'بانتظار ركوب الراكب',riding:'الرحلة جارية'})[t.status];
  const category=({economy:'اقتصادية',comfort:'مريحة',vip:'VIP'})[t.category]||'اقتصادية';
- const action=t.status==='arriving'?'<button class="primary" data-status="arrived">وصلت لنقطة الانطلاق</button>':t.status==='arrived'?(t.pinRequired?'<label class="driver-pin-label">رمز بدء الرحلة من الراكب<input id="trip-start-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off" dir="ltr"></label>':'')+'<button class="primary" data-status="riding">بدء الرحلة</button>':(t.method==='cash'?'<label class="cash-confirm"><input type="checkbox" id="cash-received">أؤكد استلام '+money(t.cash_due_halalas)+' نقدًا من الراكب</label>':'')+'<button class="primary" data-status="completed" '+(t.stopProgress&&!t.stopProgress.allDeparted?'disabled':'')+'>إنهاء الرحلة وتسجيل المستحقات</button>'+(t.stopProgress&&!t.stopProgress.allDeparted?'<p class="hint">أكمل الوصول والمغادرة لكل محطات المشوار قبل إنهاء الرحلة.</p>':'');
+ const action=t.status==='arriving'?'<button class="primary" data-status="arrived">وصلت لنقطة الانطلاق</button>':t.status==='arrived'?(t.pinRequired?'<label class="driver-pin-label">رمز بدء الرحلة من الراكب<input id="trip-start-pin" inputmode="numeric" pattern="[0-9٠-٩۰-۹]{4}" maxlength="4" placeholder="••••" autocomplete="off" dir="ltr"></label>':'')+'<button class="primary" data-status="riding">بدء الرحلة</button>':(t.method==='cash'?'<label class="cash-confirm"><input type="checkbox" id="cash-received">أؤكد استلام '+money(t.cash_due_halalas)+' نقدًا من الراكب</label>':'')+'<button class="primary" data-status="completed" '+(t.stopProgress&&!t.stopProgress.allDeparted?'disabled':'')+'>إنهاء الرحلة وتسجيل المستحقات</button>'+(t.stopProgress&&!t.stopProgress.allDeparted?'<p class="hint">أكمل الوصول والمغادرة لكل محطات المشوار قبل إنهاء الرحلة.</p>':'');
  return '<section class="captain-trip-overview"><div class="panel-title"><h1>'+status+'</h1><span class="status">'+category+'</span></div><ol class="captain-trip-steps" aria-label="خطوات المشوار">'+steps.map((step,index)=>'<li'+(index===phase?' aria-current="step"':'')+'>'+escapeHtml(step)+'</li>').join('')+'<div class="captain-trip-total"><div><strong>'+escapeHtml(t.rider_name||'راكب مسجل')+'</strong><small>'+escapeHtml(methods[t.method]||t.method)+'</small></div><div><small>'+(t.method==='cash'?'المطلوب نقدًا':'أجرة المشوار')+'</small><strong dir="auto">'+money(t.method==='cash'?t.cash_due_halalas:t.fare_halalas)+'</strong></div></div></section>'+route(t)+destinationChangeCard(t)+navigationLink(t)+'<div class="launch-trip-tools captain-trip-contact"><button data-launch="chat" data-trip-id="'+escapeHtml(t.id)+'">محادثة الراكب</button><button data-launch="call" data-trip-id="'+escapeHtml(t.id)+'">اتصال محمي</button><button data-launch="safety" data-trip-id="'+escapeHtml(t.id)+'">الأمان</button></div>'+(t.arrivalNote?'<p class="trip-note"><b>ملاحظة الوصول</b><br>'+escapeHtml(t.arrivalNote)+'</p>':'')+'<details class="captain-trip-details" data-persist="trip-details-'+escapeHtml(t.id)+'"><summary>تفاصيل الراكب والأجرة</summary><div class="captain-detail-body">'+(t.rider_phone?'<div class="trip-tools"><a href="tel:'+escapeHtml(t.rider_phone)+'">اتصال بالراكب</a></div>':'')+'<p>الفئة: '+category+'<br>إجمالي الأجرة '+money(t.fare_halalas)+(t.discount_halalas?'<br>خصم ممول من التطبيق '+money(t.discount_halalas):'')+'<br>'+(t.method==='cash'?'المبلغ المطلوب نقدًا: '+money(t.cash_due_halalas):'المبلغ محجوز إلكترونيًا')+'</p></div></details>'+(['arriving','arrived'].includes(t.status)?'<button class="recovery-link" data-driver-cancel>إلغاء المشوار</button>':'')+'<div class="captain-next-action">'+action+'</div>';
 }
 
@@ -88,9 +152,17 @@ function render(){if(!data)return;by('#online').textContent=data.suspended?'ال
 by('#online').onclick=async()=>{
  const button=by('#online');if(!data||busy||availabilitySaving||data.suspended)return;
  availabilitySaving=true;button.disabled=true;button.setAttribute('aria-busy','true');button.textContent=data.available?'جارٍ إيقاف التوفر…':'جارٍ تحديد الموقع…';
- try{if(!data.available){const position=await window.startCaptainGPS();await change({action:'available',available:true,tripId:['arriving','arrived','riding'].includes(data.current?.status)?data.current.id:null,lat:position.lat,lng:position.lng,accuracy:position.accuracy,observedAt:position.observedAt,heading:position.heading,speed:position.speed});Promise.resolve().then(()=>window.prepareDriverAlerts?.()).catch(()=>{});}else await change({action:'available',available:false});}
+ try{
+  if(!data.available){
+   const position=await window.startCaptainGPS();
+   if(!data||captainAuthBlocked||data.suspended||busy||data.available||document.hidden)return;
+   button.textContent='جارٍ تأكيد التوفر…';
+   const confirmed=await change({action:'available',available:true,tripId:['arriving','arrived','riding'].includes(data.current?.status)?data.current.id:null,lat:position.lat,lng:position.lng,accuracy:position.accuracy,observedAt:position.observedAt,heading:position.heading,speed:position.speed});
+   if(confirmed&&data?.available&&!captainAuthBlocked&&!document.hidden)Promise.resolve().then(()=>window.prepareDriverAlerts?.()).catch(()=>{});
+  }else await change({action:'available',available:false});
+ }
  catch(e){toast(e.message)}finally{availabilitySaving=false;button.removeAttribute('aria-busy');if(data)render()}
-};document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-driver-cancel'))window.showTripCancellation('captain',async fields=>{if(busy)throw Error('انتظر اكتمال العملية الحالية');busy=true;try{await api({action:'cancel',tripId:data.current.id,...fields});lastFullSync=0;window.invalidateDriverHistory?.();busy=false;await refresh()}finally{busy=false}});if(b.hasAttribute('data-captain-profile')){profileReturn=tab;tab='profile';render();by('#driver-panel').scrollTop=0;return}if(b.dataset.tab){tab=b.dataset.tab;render();by('#driver-panel').scrollTop=0}if(b.dataset.accept)change({action:'accept',tripId:b.dataset.accept}).then(()=>{if(data?.current){tab='trip';render()}});if(b.dataset.stopAction)change({action:'trip_stop',tripId:b.dataset.stopTrip,stopIndex:Number(b.dataset.stopIndex),phase:b.dataset.stopAction});if(b.dataset.destinationDecision)change({action:'destination_decide',tripId:b.dataset.destinationTrip,changeId:b.dataset.destinationChange,accept:b.dataset.destinationDecision==='accept'});if(b.dataset.status)change({action:'trip_status',tripId:data.current.id,status:b.dataset.status,cashReceived:by('#cash-received')?.checked===true,cashAmount:data.current.cash_due_halalas,destinationRevision:data.current.destinationRevision||null,pin:by('#trip-start-pin')?.value});if(b.dataset.walletForm)walletForm(b.dataset.walletForm)});
+};document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-driver-cancel'))openCaptainCancellation();if(b.hasAttribute('data-captain-profile')){profileReturn=tab;tab='profile';render();by('#driver-panel').scrollTop=0;return}if(b.dataset.tab){tab=b.dataset.tab;render();by('#driver-panel').scrollTop=0}if(b.dataset.accept)void acceptCaptainOffer(b.dataset.accept);if(b.dataset.stopAction)change({action:'trip_stop',tripId:b.dataset.stopTrip,stopIndex:Number(b.dataset.stopIndex),phase:b.dataset.stopAction});if(b.dataset.destinationDecision)change({action:'destination_decide',tripId:b.dataset.destinationTrip,changeId:b.dataset.destinationChange,accept:b.dataset.destinationDecision==='accept'});if(b.dataset.status)void submitTripStatus(b.dataset.status);if(b.dataset.walletForm)walletForm(b.dataset.walletForm)});
 function walletForm(kind){const target=by('#wallet-form');if(kind==='destination'){target.innerHTML=`<form class="driver-form" id="destination-form"><h3>وسيلة استلام الأرباح</h3><label>الوسيلة<select name="method"><option value="bank">حساب بنكي سعودي</option><option value="stc">محفظة stc</option><option value="barq">محفظة برق</option></select></label><label>اسم صاحب الحساب<input name="holderName" required minlength="6" maxlength="100" value="${escapeHtml(data.captain.name)}"></label><label>الآيبان أو رقم جوال المحفظة<input name="value" required dir="ltr" maxlength="40" placeholder="SA… أو 05…"></label><p class="hint">الإضافة لا تعني دعم تحويل تلقائي للمزود؛ تراجع الإدارة الملكية وتنفذ التسوية بالطريقة المتاحة.</p><button class="primary">إرسال للمراجعة</button></form>`;by('#destination-form').onsubmit=e=>{e.preventDefault();change({action:'destination',...Object.fromEntries(new FormData(e.target))})}}else{if(data.wallet.balance<5000||data.suspended){toast('السحب متاح للحساب غير المعلق برصيد ٥٠ ريالًا أو أكثر');return}const verified=data.destinations.filter(d=>d.verified);target.innerHTML=`<form class="driver-form" id="withdraw-form"><h3>طلب سحب</h3><label>وسيلة الاستلام<select name="destinationId" required><option value="">اختر وسيلة راجعتها الإدارة</option>${verified.map(d=>`<option value="${d.id}">${methods[d.method]} · •••• ${escapeHtml(d.account_value.slice(-4))}</option>`).join('')}</select></label><label>المبلغ بالريال<input name="amount" type="number" min="1" max="${Math.max(0,data.wallet.balance/100)}" step="0.01" required></label><p class="hint">يحجز المبلغ من رصيدك حتى مراجعة الطلب. التحويل الفعلي لا يحدث تلقائيًا.</p><button class="primary" ${data.suspended||!verified.length||data.wallet.balance<5000?'disabled':''}>إرسال طلب السحب</button></form>`;by('#withdraw-form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));change({action:'withdraw',requestId:crypto.randomUUID(),destinationId:f.destinationId,amount:Math.round(Number(f.amount)*100)})}}target.scrollIntoView({behavior:'smooth',block:'center'})}
 if(typeof L!=='undefined'){map=L.map('driver-map',{zoomControl:false,inertia:true,zoomSnap:0.5,wheelDebounceTime:40}).setView([24.7136,46.6753],13);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);new ResizeObserver(()=>map.invalidateSize()).observe(by('.driver-map'))}by('#driver-location').onclick=()=>navigator.geolocation?.getCurrentPosition(p=>map?.setView([p.coords.latitude,p.coords.longitude],16),()=>toast('تعذر تحديد الموقع'));
 document.addEventListener('click',async event=>{

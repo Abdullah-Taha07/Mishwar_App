@@ -123,7 +123,7 @@ test('captain marker becomes stale by age and never automatically follows stale 
   assert.equal(h.node('.captain-location-state').textContent,'موقع الكابتن المباشر');
   const follows=h.pans.filter(p=>p.kind==='follow').length;
   await h.time.advance(120000);
-  assert.equal(h.node('.captain-location-state').textContent,'آخر موقع — الاتصال غير حديث');
+  assert.equal(h.node('.captain-location-state').textContent,'آخر موقع للكابتن: 12:00 بتوقيت الرياض');
   assert.equal(h.markers[0].element.classList.contains('location-stale'),true);
   h.c.MishwarTracking.update(h.trip({driverLocation:{lat:24.8,lng:46.7,at:new Date(h.time.now-120000).toISOString(),fresh:true}}));
   h.node('.captain-follow').onclick();
@@ -215,7 +215,7 @@ function liveHarness(fetcher,{full=false}={}){
   context.applyAuth({authenticated:true,phoneVerified:true,accountKey:A},context.beginAuthRead());
   Object.assign(h.c,{accountContext:context,profile:{name:'Local rider',phone:'+966500000001'},$:h.c.document.querySelector});
   if(full){
-    Object.assign(h.c,{state:{stage:'home',destination:null,tier:'economy'},pickupPoint:null,searchNote:'',timer:null,render(){},setStage(){},getDemoFare:()=>({price:24}),esc:String,icon:()=>'',toast(){},closeAddressEditor(){},drawMishwarRoute(){},matchMedia:()=>({matches:false,addEventListener(){}}),queueMicrotask,sectionModal(){},fitLocations(){},setRiderRatings(){}});
+    Object.assign(h.c,{state:{stage:'home',destination:null,tier:'economy'},pickupPoint:null,searchNote:'',timer:null,render(){},setStage(){},getDemoFare:()=>({price:24}),esc:String,icon:()=>'',carArt:()=>'',toast(){},closeAddressEditor(){},drawMishwarRoute(){},matchMedia:()=>({matches:false,addEventListener(){}}),queueMicrotask,sectionModal(){},fitLocations(){},setRiderRatings(){}});
     vm.runInContext(file('live-booking.js'),h.c);
   }else{
     const source=file('live-booking.js'),start=source.indexOf('let trackingRead=null;'),end=source.indexOf('function resumeTracking()');
@@ -311,4 +311,108 @@ test('a server-rejected rider cancellation surfaces its error and normal trackin
   old.resolve(response({...liveData(),recentTrip:{...trip,status:'cancelled'}}));
   await flush();
   assert.equal(h.node('#map-status-text').textContent,'الكابتن في الطريق إليك');
+});
+
+
+test('disconnect during animation shows the last measured coordinates, not an in-between frame',async()=>{
+  const h=captainHarness();const first=h.trip();h.c.MishwarTracking.update(first);
+  await h.time.advance(1000);
+  const lastFix={...first.driverLocation,lat:24.7055,at:new Date(h.time.now).toISOString()};
+  h.c.MishwarTracking.update({...first,driverLocation:lastFix});
+  await h.time.advance(250);
+  assert.ok(h.markers[0].point.lat>first.driverLocation.lat&&h.markers[0].point.lat<lastFix.lat);
+  h.c.navigator.onLine=false;h.emit('offline');
+  assert.equal(h.markers[0].point.lat,lastFix.lat);
+  assert.equal(h.c.MishwarTracking.currentLocation().at,lastFix.at);
+  assert.equal(h.markers[0].opacity,.5);
+  await h.time.advance(800);
+  assert.equal(h.markers[0].point.lat,lastFix.lat);
+});
+
+
+test('a status read started before booking cannot replace the newly confirmed trip',async()=>{
+  const staleRead=deferred(),accepted=deferred();
+  const pickup={name:'Test pickup',lat:24.7,lng:46.6};
+  const destination={name:'Test destination',lat:24.71,lng:46.61};
+  const trip={id:'trip-confirmed-by-server',status:'matching',method:'cash',created_at:'2026-11-16T09:00:00.000Z',pickup,destination};
+  const h=liveHarness((h,body,n)=>{
+    if(body.action==='live_quote')return response({accountKey:A,id:'fixture-quote',expiresAt:new Date(h.time.now+60000).toISOString(),payable:1500});
+    if(body.action==='live_book')return accepted.promise;
+    if(n===1)return response(liveData());
+    if(body.action==='live_watch')return staleRead.promise;
+    return response({...liveData(),trip});
+  },{full:true});
+  await flush();
+  h.c.pickupPoint=pickup;h.c.state.destination=destination;h.c.state.stage='select';
+  await h.c.getMishwarBookingQuote();
+  const prior=h.c.refreshMishwarTrip();await flush();
+  const submitted=h.c.requestLocalRide();await flush();
+  assert.equal(h.calls.find(({body})=>body.action==='live_watch').options.signal.aborted,true);
+  const duplicate=h.c.requestLocalRide();await duplicate;
+  accepted.resolve(response({accountKey:A,trip}));await submitted;
+  staleRead.resolve(response({...liveData(),recentTrip:{...trip,id:'stale-history',status:'completed'}}));
+  assert.equal(await prior,false);
+  await flush();
+  assert.equal(h.c.state.stage,'matching');
+  assert.equal(h.node('#map-status-text').textContent,'بانتظار قبول الكابتن');
+  assert.equal(h.calls.filter(({body})=>body.action==='live_book').length,1);
+  assert.equal(await h.c.refreshMishwarTrip(true),true);
+  assert.equal(h.calls.at(-1).body.tripId,trip.id);
+});
+
+
+test('changing a destination or receiving an invalid expiry requires reviewing a new quote before booking',async()=>{
+  for(const cause of ['destination','expiry']){
+    const pickup={name:'Test pickup',lat:24.7,lng:46.6};
+    const destination={name:'Original destination',lat:24.71,lng:46.61};
+    const changed={name:'New destination',lat:24.72,lng:46.62};
+    let quoteCount=0;
+    const h=liveHarness((h,body)=>{
+      if(body.action==='live_quote'){
+        const n=++quoteCount;
+        return response({accountKey:A,id:'quote-'+n,expiresAt:cause==='expiry'&&n===1?'invalid':new Date(h.time.now+60000).toISOString(),payable:1500+n});
+      }
+      if(body.action==='live_book')return response({accountKey:A,trip:{id:'trip-new-quote',status:'matching',method:'cash',created_at:'2026-11-16T09:00:00.000Z',pickup,destination:h.c.state.destination}});
+      return response(liveData());
+    },{full:true});
+    const messages=[];h.c.toast=message=>messages.push(message);
+    await flush();
+    h.c.pickupPoint=pickup;h.c.state.destination=destination;h.c.state.stage='select';
+    await h.c.getMishwarBookingQuote();
+    if(cause==='destination')h.c.state.destination=changed;
+    await h.c.requestLocalRide();
+    assert.equal(quoteCount,2);
+    assert.equal(h.calls.some(({body})=>body.action==='live_book'),false);
+    assert.match(messages.at(-1),/راجع السعر الجديد ثم أكّد الطلب/);
+    assert.equal(h.calls.at(-1).body.destination.name,(cause==='destination'?changed:destination).name);
+    await h.c.requestLocalRide();
+    const sent=h.calls.filter(({body})=>body.action==='live_book');
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].body.quoteId,'quote-2');
+  }
+});
+
+test('lost cancellation response is reconciled by reading the same trip, without replay',async()=>{
+  for (const outcome of ['cancelled','still_active','another_trip','unreachable']){
+    const trip={id:'trip-cancel-connection',status:'arriving',method:'cash',
+      pickup:{name:'Test pickup',lat:24.7,lng:46.6},destination:{name:'Test destination',lat:24.71,lng:46.61}};
+    const h=liveHarness((_,body,n)=>{
+      if(n===1)return response({...liveData(),trip});
+      if(body.action==='live_cancel')throw new TypeError('connection dropped');
+      if(outcome==='unreachable')throw new TypeError('still offline');
+      if(outcome==='still_active')return response({...liveData(),trip});
+      return response({...liveData(),recentTrip:{...trip,id:outcome==='another_trip'?'other-trip':trip.id,status:'cancelled'}});
+    },{full:true});
+    let confirm;
+    h.c.showTripCancellation=(_,submit)=>{confirm=submit};
+    await flush();
+    const button={dataset:{},hasAttribute:name=>name==='data-live-cancel'};
+    for(const fn of h.listeners.get('document:click'))await fn({target:{closest:()=>button}});
+    const cancel=confirm({reason:'changed_plans'});
+    if(outcome==='cancelled'){
+      await cancel;assert.equal(h.node('#map-status-text').textContent,'تم إلغاء الرحلة');
+    }else await assert.rejects(cancel,/لم نتمكن من تأكيد الإلغاء/);
+    assert.deepEqual(h.calls.map(({body})=>body.action),['live_session','live_cancel','live_session']);
+    assert.equal(h.calls[2].body.tripId,trip.id);
+  }
 });

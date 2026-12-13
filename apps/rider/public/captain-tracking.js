@@ -7,12 +7,19 @@
   const online=()=>typeof navigator==='undefined'||navigator.onLine!==false;
   const validLocation=p=>validPoint(p)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180&&(p.accuracy===undefined||Number.isFinite(p.accuracy)&&p.accuracy>=0&&p.accuracy<=150);
   const fresh=p=>validLocation(p)&&p.fresh===true&&!awaitingLocation&&Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=Date.now()+5000&&Date.now()-Date.parse(p.at)<freshFor&&online();
+  const riyadhClock=new Intl.DateTimeFormat('ar-SA-u-nu-latn',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function locationLabel(location){
+    if(!location)return 'بانتظار موقع الكابتن';
+    if(location.live)return 'موقع الكابتن المباشر';
+    const measured=Date.parse(location.at);
+    return Number.isFinite(measured)?'آخر موقع للكابتن: '+riyadhClock.format(new Date(measured))+' بتوقيت الرياض':'آخر موقع — الاتصال غير حديث';
+  }
   // Both map renderers show the same accepted sample, never the raw trip payload.
-  function currentLocation(){return sample?{lat:sample.lat,lng:sample.lng,live:fresh(sample)}:null}
+  function currentLocation(){return sample?{lat:sample.lat,lng:sample.lng,at:sample.at,live:fresh(sample)}:null}
   let publishedLocation=null;
   function publishLocation(){
     const location=currentLocation();
-    if(location?.lat===publishedLocation?.lat&&location?.lng===publishedLocation?.lng&&location?.live===publishedLocation?.live)return;
+    if(location?.lat===publishedLocation?.lat&&location?.lng===publishedLocation?.lng&&location?.at===publishedLocation?.at&&location?.live===publishedLocation?.live)return;
     publishedLocation=location;
     window.dispatchEvent?.(new Event('mishwar-captain-tracking-changed'));
   }
@@ -29,10 +36,16 @@
     const live=fresh(sample),button=document.querySelector('.captain-follow');
     if(button){button.classList.toggle('following',follow&&live);button.setAttribute('aria-pressed',String(follow));button.title=!live?'بانتظار موقع حديث للكابتن':follow?'متابعة موقع الكابتن مفعّلة':'اضغط للعودة لموقع الكابتن'}
     const status=document.querySelector('.captain-location-state');
-    if(status)status.textContent=live?'موقع الكابتن المباشر':'آخر موقع — الاتصال غير حديث';
+    const label=locationLabel(currentLocation());
+    if(status&&status.textContent!==label)status.textContent=label;
     marker?.getElement()?.classList.toggle('location-stale',!live);
     marker?.setOpacity?.(live?1:.5);
-    if(!live)cancelAnimationFrame(frame);
+    if(!live){
+      cancelAnimationFrame(frame);frame=0;
+      // Interpolated animation frames are not GPS observations.
+      const drawn=marker?.getLatLng();
+      if(sample&&drawn&&(drawn.lat!==sample.lat||drawn.lng!==sample.lng))marker.setLatLng([sample.lat,sample.lng]);
+    }
     publishLocation();
   }
   function startAging(){if(marker&&ageTimer===null)ageTimer=setInterval(paint,1000)}
@@ -87,7 +100,7 @@
   const motionChanged=()=>{if(!reducedMotion())return;cancelAnimationFrame(frame);cancelAnimationFrame(fitFrame);frame=0;fitFrame=0;if(typeof liveMap!=='undefined')liveMap?.stop?.();if(marker&&fresh(sample))marker.setLatLng([sample.lat,sample.lng]);const el=marker?.getElement()?.querySelector('.captain-car-body');if(el)el.style.transition='none';if(marker)paint()};
   if(motionPreference?.addEventListener)motionPreference.addEventListener('change',motionChanged);else motionPreference?.addListener?.(motionChanged);
   window.addEventListener('mishwar-motion-changed',motionChanged);
-  window.MishwarTracking={update,clear,markStale,currentLocation,bearing,interpolate:lerp};
+  window.MishwarTracking={update,clear,markStale,currentLocation,locationLabel,bearing,interpolate:lerp};
   window.addEventListener('mishwar-trip-updated',e=>update(e.detail));
   window.addEventListener('mishwar-account-reset',clear);
   window.addEventListener('offline',markStale);

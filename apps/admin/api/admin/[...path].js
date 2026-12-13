@@ -1,9 +1,8 @@
-import {configuredHub} from "../../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
-function validSession(req) {
-  const secret = process.env.ADMIN_SESSION_SECRET || "";
+function validSession(req, secret = "") {
   if (secret.length < 32) return false;
   const match = String(req.headers.cookie || "").match(new RegExp("(?:^|;\\s*)" + COOKIE + "=([^;]+)"));
   if (!match) return false;
@@ -24,7 +23,9 @@ function bodyOf(req) {
 }
 export default async function handler(req, res) {
   const staffCookie=String(req.headers.cookie||'').match(/(?:^|;\s*)__Host-mishwar_staff=([a-f0-9]{64})(?:;|$)/)?.[1];
-  if (!validSession(req) && !staffCookie) {
+  const owner = configuredOwnerCredentials({env:process.env});
+  const ownerSignedIn = validSession(req, owner?.secret);
+  if (!ownerSignedIn && !staffCookie) {
     res.status(401).setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     return res.end(JSON.stringify({ error: "سجّل دخول الإدارة أولًا." }));
@@ -34,7 +35,7 @@ export default async function handler(req, res) {
     return res.status(403).end();
   }
   const hub = configuredHub({role: "admin", host: req.headers.host, env: process.env});
-  const serviceKey = process.env.ADMIN_SERVICE_KEY || "";
+  const serviceKey = configuredServiceKey({role: "admin", env: process.env});
   if (!hub || !serviceKey) {
     res.status(503).setHeader("Content-Type", "application/json; charset=utf-8");
     return res.end(JSON.stringify({ error: "اتصال الإدارة بالخادم المركزي غير مهيأ." }));
@@ -43,8 +44,8 @@ export default async function handler(req, res) {
     const incoming = new URL(req.url || "/", `https://${req.headers.host || "localhost"}`);
     const suffix = incoming.pathname.replace(/^\/api\/admin\/?/, "");
     if (!suffix || !/^[a-zA-Z0-9_\/-]+$/.test(suffix) || suffix.includes("..")) return res.status(404).end();
-    if(req.method==='POST' && suffix.startsWith('security/') && validSession(req)){
-      const expected=Buffer.from(process.env.ADMIN_LOGIN_PASSWORD||'');
+    if(req.method==='POST' && suffix.startsWith('security/') && ownerSignedIn){
+      const expected=Buffer.from(owner.password);
       const supplied=Buffer.from(String(req.headers['x-mishwar-owner-proof']||''),'base64');
       if(expected.length<16||expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){
         res.status(403).setHeader('Content-Type','application/json; charset=utf-8');
@@ -56,7 +57,7 @@ export default async function handler(req, res) {
       "x-mishwar-key": serviceKey,
       "Content-Type": req.headers["content-type"] || "application/json",
     });
-    if(!validSession(req) && staffCookie)headers.set('x-mishwar-staff-session',staffCookie);
+    if(!ownerSignedIn && staffCookie)headers.set('x-mishwar-staff-session',staffCookie);
     if(req.headers['x-staff-approval'])headers.set('x-staff-approval',String(req.headers['x-staff-approval']));
     const body = bodyOf(req);
     const upstream = await fetch(target, {

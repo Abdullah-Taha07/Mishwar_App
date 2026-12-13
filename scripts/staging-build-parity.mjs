@@ -14,10 +14,24 @@ async function localVersion(app) {
   return JSON.parse(await readFile(file,"utf8")).version;
 }
 
-export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion} = {}) {
+function expectedSnapshot(manifest) {
+  const roles=targets.map(([role])=>role);
+  if (typeof manifest?.revision !== "string" || !/^[a-f0-9]{40}$/.test(manifest.revision)) {
+    throw Error("Expected manifest requires a full Git revision");
+  }
+  const versions=manifest.versions;
+  if (!versions || Object.keys(versions).length!==roles.length ||
+      !roles.every(role=>Object.hasOwn(versions,role) && valid(versions[role]))) {
+    throw Error("Expected manifest requires valid fingerprints for all four staging roles");
+  }
+  return {revision:manifest.revision,versions:{...versions}};
+}
+
+export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion, manifest} = {}) {
+  const snapshot=manifest===undefined ? null : expectedSnapshot(manifest);
   // Refuse to probe until each expected fingerprint is valid.
   const inputs = await Promise.all(targets.map(async ([role,app,origin])=>{
-    const expected=await readBuild(app);
+    const expected=snapshot ? snapshot.versions[role] : await readBuild(app);
     if (!valid(expected)) throw Error(`Missing or invalid local build fingerprint: ${role}`);
     return {role,origin,expected};
   }));
@@ -39,13 +53,18 @@ export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion}
     }
   }));
   return {matched:results.filter(r=>r.result==="match").length,total:results.length,
+    ...(snapshot ? {expectedRevision:snapshot.revision,revisionVerifiedByProbe:false} : {}),
     fieldAcceptance:false,resourceIsolation:"not_checked_by_probe",results};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try {
-    if(process.argv.length!==2) throw Error("Usage: node scripts/staging-build-parity.mjs");
-    const report=await stagingBuildParity();
+    const args=process.argv.slice(2);
+    if(args.length && (args.length!==2 || args[0]!=="--manifest" || !args[1])) {
+      throw Error("Usage: node scripts/staging-build-parity.mjs [--manifest <file.json>]");
+    }
+    const manifest=args.length ? JSON.parse(await readFile(args[1],"utf8")) : undefined;
+    const report=await stagingBuildParity({manifest});
     console.log(JSON.stringify(report));
     if(report.matched!==report.total) process.exitCode=1;
   }catch(error){console.error(error.message);process.exitCode=1;}

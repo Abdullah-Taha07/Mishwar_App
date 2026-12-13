@@ -20,19 +20,34 @@
     const Recognition=window.SpeechRecognition;
     const unavailable='الصوت العربي المحلي غير متاح هنا. تقدر تكمل بالكتابة.';
     const failed='تعذّر تشغيل الصوت المحلي. تقدر تكمل بالكتابة.';
-    let recognition=null, utterance=null, epoch=0;
+    let recognition=null, utterance=null, epoch=0, micTimer=null, replyTimer=null;
+    function resetMic(){
+      if(micTimer!==null)clearTimeout(micTimer);
+      micTimer=null;mic.textContent='تكلّم';
+    }
+    function clearReply(){
+      if(replyTimer!==null)clearTimeout(replyTimer);
+      replyTimer=null;utterance=null;listen.textContent='اسمع الرد';
+    }
     function stop(){
       epoch++;
-      if(recognition){const active=recognition;recognition=null;active.abort();}
-      if(utterance){utterance=null;synth.cancel();}
+      resetMic();
+      if(recognition){const active=recognition;recognition=null;try{active.abort();}catch{}}
+      if(utterance){clearReply();try{synth.cancel();}catch{}}
       mic.disabled=false;
       status.textContent='';
     }
     mic.onclick=async event=>{
-      if(!event.isTrusted||!panel.open)return;
+      if(!event.isTrusted||!panel.open||document.hidden)return;
+      if(micTimer!==null){stop();status.textContent='توقف الاستماع. تقدر تكمل بالكتابة.';return;}
       stop();
       const attempt=epoch, initialInput=input.value;
-      mic.disabled=true;
+      mic.textContent='أوقف الاستماع';
+      micTimer=setTimeout(()=>{
+        if(attempt!==epoch)return;
+        stop();
+        if(panel.open)status.textContent='انتهى وقت الاستماع. جرّب مرة ثانية أو أكمل بالكتابة.';
+      },15000);
       status.textContent='جارٍ التحقق من دعم العربية على جهازك…';
       try{
         if(!Recognition||typeof Recognition.available!=='function'||
@@ -61,21 +76,30 @@
           input.value=transcript;
           status.textContent='راجع النص ثم اضغط إرسال للمساعد.';
         };
-        active.onerror=()=>{if(current())status.textContent=failed;};
+        active.onstart=()=>{if(current())status.textContent='أسمعك الآن…';};
+        active.onerror=event=>{
+          if(!current())return;
+          stop();
+          status.textContent=event?.error==='not-allowed'||event?.error==='service-not-allowed'
+            ?'تعذّر استخدام الميكروفون. راجع إذن الميكروفون أو أكمل بالكتابة.'
+            :failed;
+        };
         active.onend=()=>{
           if(!current())return;
-          recognition=null;mic.disabled=false;
-          if(status.textContent==='أسمعك الآن…')status.textContent='لم ألتقط عبارة. جرّب مرة ثانية أو اكتبها.';
+          recognition=null;resetMic();
+          if(['أسمعك الآن…','بانتظار الميكروفون…'].includes(status.textContent))
+            status.textContent='لم ألتقط عبارة. جرّب مرة ثانية أو اكتبها.';
         };
-        status.textContent='أسمعك الآن…';active.start();
+        status.textContent='بانتظار الميكروفون…';active.start();
       }catch{
         if(attempt===epoch&&panel.open){recognition=null;status.textContent=failed;}
       }finally{
-        if(attempt===epoch&&!recognition)mic.disabled=false;
+        if(attempt===epoch&&!recognition)resetMic();
       }
     };
     listen.onclick=event=>{
-      if(!event.isTrusted||!panel.open)return;
+      if(!event.isTrusted||!panel.open||document.hidden)return;
+      if(utterance){stop();status.textContent='توقفت قراءة الرد.';return;}
       stop();
       try{
         const voices=(synth?.getVoices()||[]).filter(voice=>voice.localService===true&&/^ar(?:-|$)/i.test(voice.lang));
@@ -85,11 +109,29 @@
         const reply=new window.SpeechSynthesisUtterance(message);
         reply.voice=voice;reply.lang=voice.lang;
         utterance=reply;
-        reply.onend=()=>{if(utterance===reply){utterance=null;status.textContent='';}};
-        reply.onerror=()=>{if(utterance===reply){utterance=null;status.textContent=failed;}};
-        status.textContent='تشغيل الرد…';synth.speak(reply);
-      }catch{utterance=null;status.textContent=failed;}
+        const stalled=()=>{
+          if(utterance!==reply)return;
+          stop();
+          status.textContent='تأخرت قراءة الرد. تقدر تقرأه أو تعيد تشغيله.';
+        };
+        reply.onstart=()=>{
+          if(utterance!==reply)return;
+          clearTimeout(replyTimer);
+          replyTimer=setTimeout(stalled,30000);
+          status.textContent='تشغيل الرد…';
+        };
+        reply.onend=()=>{if(utterance===reply){clearReply();status.textContent='';}};
+        reply.onerror=()=>{if(utterance===reply){clearReply();status.textContent=failed;}};
+        replyTimer=setTimeout(stalled,6000);
+        listen.textContent='أوقف الرد';
+        status.textContent='جارٍ بدء قراءة الرد…';synth.speak(reply);
+      }catch{stop();status.textContent=failed;}
     };
+    panel.addEventListener('mishwar-voice-background',()=>{
+      if(!recognition&&!utterance&&micTimer===null)return;
+      stop();
+      status.textContent='توقف الصوت عند مغادرة الشاشة. اضغط تكلّم أو اسمع الرد للبدء مجددًا.';
+    });
     return stop;
   }
   function open(trigger){
@@ -148,5 +190,8 @@
     const trigger=event.target.closest?.('[data-open-trip-draft]');
     if(trigger)open(trigger);
   });
+  const stopBackgroundAudio=()=>{if(dialog?.open)dialog.dispatchEvent(new Event('mishwar-voice-background'));};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopBackgroundAudio();});
+  window.addEventListener('pagehide',stopBackgroundAudio);
   window.addEventListener('mishwar-account-reset',()=>{interaction.clear();opener=null;if(dialog?.open){dialog.dispatchEvent(new Event('mishwar-stop-voice'));dialog.close();}});
 })();

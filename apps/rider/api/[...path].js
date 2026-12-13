@@ -1,4 +1,4 @@
-import {configuredHub} from "../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey} from "../../vercel-hub-policy.mjs";
 import riderWorker, {canonicalClientIp} from "../worker/index.js";
 
 function sourceIp(req){
@@ -30,6 +30,7 @@ export default async function handler(req, res) {
       ...(body === undefined ? {} : { body, duplex: "half" }),
     });
     const hub = configuredHub({role: "rider", host: req.headers.host, env: process.env});
+    const serviceKey = configuredServiceKey({role: "rider", env: process.env});
     if (process.env.VERCEL === "1" && !hub) {
       res.statusCode = 503;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -38,8 +39,9 @@ export default async function handler(req, res) {
     }
     const env = {
       HUB_URL: hub,
-      HUB_ACCESS_TOKEN: process.env.HUB_ACCESS_TOKEN,
-      HUB_SERVICE_KEY: process.env.HUB_SERVICE_KEY,
+      HUB_ACCESS_TOKEN: process.env.VERCEL === "1" && process.env.MISHWAR_STAGING === "1"
+        ? undefined : process.env.HUB_ACCESS_TOKEN,
+      HUB_SERVICE_KEY: serviceKey,
     };
     const response = await riderWorker.fetch(request, env, {trustedClientIp:sourceIp(req)});
     res.statusCode = response.status;

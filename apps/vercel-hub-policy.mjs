@@ -7,15 +7,46 @@ const productionHosts = {
   admin: "mishwar-admin-gamma.vercel.app"
 };
 
+const stagingHosts = {
+  rider: "mishwar-rider-staging.vercel.app",
+  admin: "mishwar-admin-staging.vercel.app"
+};
+const serviceKeyNames = {
+  rider: ["HUB_SERVICE_KEY", "MISHWAR_STAGING_RIDER_KEY"],
+  admin: ["ADMIN_SERVICE_KEY", "MISHWAR_STAGING_ADMIN_KEY"]
+};
+
+export function configuredServiceKey({role, env}) {
+  if (!Object.hasOwn(serviceKeyNames, role)) return "";
+  const isStaging = env.VERCEL === "1" && env.MISHWAR_STAGING === "1";
+  const key = String(env[serviceKeyNames[role][isStaging ? 1 : 0]] || "");
+  return isStaging && key.length < 32 ? "" : key;
+}
+
 export function configuredHub({role, host, env}) {
   const configured = String(env.HUB_URL || "").trim().replace(/\/+$/, "");
   if (env.VERCEL !== "1") return configured;
   if (!Object.hasOwn(productionHosts, role)) return "";
   if (env.MISHWAR_STAGING === "1") {
-    return String(host || "").toLowerCase() !== productionHosts[role] &&
-      configured === stagingHub ? stagingHub : "";
+    return env.VERCEL_ENV === "production" &&
+      String(host || "").toLowerCase() === stagingHosts[role] &&
+      configuredServiceKey({role, env}) ? stagingHub : "";
   }
   return env.VERCEL_ENV === "production" &&
     String(host || "").toLowerCase() === productionHosts[role] &&
     configured === productionHub ? productionHub : "";
+}
+
+
+// Staging must be provisioned independently; never fall back to production
+// credentials even if they are present in the staging project's environment.
+export function configuredOwnerCredentials({env}) {
+  const staging = env.VERCEL === "1" && env.MISHWAR_STAGING === "1";
+  const password = env[staging ? "MISHWAR_STAGING_OWNER_PASSWORD" : "ADMIN_LOGIN_PASSWORD"];
+  const secret = env[staging ? "MISHWAR_STAGING_OWNER_SESSION_SECRET" : "ADMIN_SESSION_SECRET"];
+  if (!staging) return {password:typeof password === "string" ? password : "", secret:typeof secret === "string" ? secret : ""};
+  if (typeof password !== "string" || password.length < 16 ||
+      typeof secret !== "string" || secret.length < 32) return null;
+  if (password === env.ADMIN_LOGIN_PASSWORD || secret === env.ADMIN_SESSION_SECRET || secret === password) return null;
+  return {password, secret};
 }

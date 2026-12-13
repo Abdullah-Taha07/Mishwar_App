@@ -97,7 +97,7 @@ function adminTripTracking(t,failed=false){
 function stopAdminTripDetail(){
  const previous=adminTripDetail;adminTripDetail=null;adminTripSequence++;
  if(!previous)return;
- clearTimeout(previous.timer);clearInterval(previous.ageTimer);previous.controller?.abort();
+ clearTimeout(previous.timer);clearInterval(previous.ageTimer);clearTimeout(previous.deadline);previous.controller?.abort();
 }
 function currentAdminTripDetail(view){
  return adminTripDetail===view&&view.sequence===adminTripSequence&&view.owner===window.mishwarStaffSession&&view.page===page&&view.root?.isConnected!==false&&$('#info-dialog')?.open===true&&$('#info-content')?.querySelector('[data-admin-trip-view]')===view.root;
@@ -115,30 +115,35 @@ function paintAdminTripTracking(view){
 async function readAdminTripDetail(view){
  if(!currentAdminTripDetail(view)){retireAdminTripDetail(view);return}
  if(view.pending||document.hidden||navigator.onLine===false)return;
- view.pending=true;view.controller=new AbortController();
- const timeout=setTimeout(()=>view.controller.abort(),25000);
+ view.pending=true;
+ const controller=view.controller=new AbortController();
+ const timeout=view.deadline=setTimeout(()=>controller.abort(),25000);
  try{
-  const [t,extras]=await Promise.all([api('operations/trips?id='+encodeURIComponent(view.id),{signal:view.controller.signal}),api('trip-extras?id='+encodeURIComponent(view.id),{signal:view.controller.signal})]);
-  if(!currentAdminTripDetail(view))return;
+  const [t,extras]=await Promise.all([api('operations/trips?id='+encodeURIComponent(view.id),{signal:controller.signal}),api('trip-extras?id='+encodeURIComponent(view.id),{signal:controller.signal})]);
+  if(!currentAdminTripDetail(view)||view.controller!==controller)return;
+  if(controller.signal.aborted||navigator.onLine===false)throw Error('Trip read interrupted');
   if(t.id!==view.id)throw Error('تعذر مطابقة بيانات الرحلة المطلوبة.');
   view.trip=t;view.failed=false;
   view.root.innerHTML=`<div class="detail-kv">${[['الحالة',states[t.status]],['نوع السجل',t.is_demo?'رحلة تجريبية':'رحلة حقيقية'],['الراكب',t.rider_name||t.rider_id],['الكابتن',t.driver_name||t.driver_id||'لم يقبل كابتن الطلب بعد'],['الانطلاق',t.pickup.name],['الوجهة',t.destination.name],['الأجرة',money(t.fare_halalas)],['العمولة المسجلة',String(t.commission_bps/100)+'٪'],['الدفع',t.is_demo?'تجريبي — لا تحصيل':t.payment_status],['وقت الطلب',date(t.created_at)],['آخر تحديث',date(t.updated_at)]].map(([k,v])=>`<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>${adminTripStops(t)}<div data-admin-trip-tracking>${adminTripTracking(t)}</div>${extras.context?.arrival_note?'<h3>ملاحظة الوصول</h3><p class="profit-note">'+esc(extras.context.arrival_note)+'</p>':''}${extras.context?.cancel_reason?'<h3>سبب الإلغاء</h3><p class="profit-note">'+esc(({changed_plans:'تغيرت خطتي',wait_too_long:'الانتظار طويل',pickup_issue:'مشكلة نقطة الانطلاق',price:'السعر غير مناسب',duplicate:'طلب مكرر',passenger_absent:'الراكب لم يحضر',vehicle_issue:'مشكلة بالمركبة',other:'أخرى',matching_timeout:'انتهت مهلة البحث',not_specified:'لم يسجل سبب'})[extras.context.cancel_reason]||extras.context.cancel_reason)+' · '+esc(extras.context.cancelled_by)+'<br>'+esc(extras.context.cancel_detail||'')+'</p>':''}${extras.pricing?`<h3>تسعيرتي والتفاوض</h3><p class="profit-note">عرض الراكب ${money(extras.pricing.rider_offer)} · الحد الأدنى ${money(extras.pricing.minimum_halalas)} · السعر الحالي ${money(t.fare_halalas)}</p>${extras.offers.map(x=>`<p class="profit-note">الكابتن ${esc(x.captain_id.slice(0,8))} · ${money(x.amount_halalas)} · ${esc(({pending:'بانتظار القرار — قد يكون منتهيًا',accepted:'وافق الراكب',rejected:'رفض الراكب'})[x.status]||x.status)}</p>`).join('')}`:''}${destinationChangesHistory(extras)}${extras.ratings.length?'<h3>تقييمات الرحلة</h3>'+extras.ratings.map(x=>`<p class="profit-note">${x.role==='rider'?'تقييم الراكب':'تقييم الكابتن'} · ${x.score}/5 · ${esc(x.comment)}</p>`).join(''):''}<h3>تسلسل الرحلة</h3>${events(t.events)}`;
   const message=$('#info-content').querySelector('[data-admin-trip-error]');if(message)message.textContent='';
  }catch(error){
-  if(!currentAdminTripDetail(view))return;
+  if(!currentAdminTripDetail(view)||view.controller!==controller)return;
   if([401,403].includes(error.status)){view.root.textContent='انتهت صلاحية عرض الرحلة. سجّل الدخول بحساب مخوّل.';stopAdminTripDetail();return}
   view.failed=true;paintAdminTripTracking(view);
   const message=$('#info-content').querySelector('[data-admin-trip-error]');
   if(message)message.textContent='تعذر تحديث تفاصيل الرحلة. أعد المحاولة؛ لن تنفذ القراءة حجزًا أو دفعة.';
  }finally{
-  clearTimeout(timeout);view.pending=false;view.controller=null;
-  if(currentAdminTripDetail(view))view.timer=setTimeout(()=>readAdminTripDetail(view),8000);
+  clearTimeout(timeout);
+  if(view.controller===controller){
+   view.pending=false;view.controller=null;view.deadline=null;
+   if(currentAdminTripDetail(view)&&navigator.onLine!==false)view.timer=setTimeout(()=>readAdminTripDetail(view),8000);
+  }
  }
 }
 async function showTrip(id){
  stopAdminTripDetail();
  info('تفاصيل الرحلة TR-'+String(id).slice(0,8).toUpperCase(),'<section data-admin-trip-view><p>جارٍ تحميل تفاصيل الرحلة…</p></section><p data-admin-trip-error role="status"></p><button type="button" class="secondary" data-admin-trip-refresh>تحديث تفاصيل الرحلة</button><p class="profit-note">تتجدد التفاصيل كل ٨ ثوانٍ أثناء فتحها واتصال الصفحة.</p>');
- const view={id,sequence:adminTripSequence,owner:window.mishwarStaffSession,page,root:$('#info-content').querySelector('[data-admin-trip-view]'),pending:false,timer:null,ageTimer:null,controller:null,trip:null,failed:false};
+ const view={id,sequence:adminTripSequence,owner:window.mishwarStaffSession,page,root:$('#info-content').querySelector('[data-admin-trip-view]'),pending:false,timer:null,ageTimer:null,controller:null,deadline:null,trip:null,failed:false};
  adminTripDetail=view;
  $('#info-content').querySelector('[data-admin-trip-refresh]').onclick=()=>{clearTimeout(view.timer);void readAdminTripDetail(view)};
  view.ageTimer=setInterval(()=>{if(currentAdminTripDetail(view))paintAdminTripTracking(view);else retireAdminTripDetail(view)},1000);
@@ -146,7 +151,17 @@ async function showTrip(id){
 }
 $('#info-dialog')?.addEventListener('close',stopAdminTripDetail);
 for(const name of ['pagehide','hashchange','mishwar-auth-changed'])window.addEventListener(name,()=>{if(adminTripDetail){$('#info-dialog')?.close();stopAdminTripDetail()}});
-window.addEventListener('offline',()=>{if(adminTripDetail){adminTripDetail.failed=true;paintAdminTripTracking(adminTripDetail)}});
+window.addEventListener('offline',()=>{
+ const view=adminTripDetail;
+ if(!view||!currentAdminTripDetail(view))return;
+ clearTimeout(view.timer);clearTimeout(view.deadline);
+ const interrupted=view.controller;
+ view.controller=null;view.pending=false;view.deadline=null;view.failed=true;
+ interrupted?.abort();
+ paintAdminTripTracking(view);
+ const message=$('#info-content').querySelector('[data-admin-trip-error]');
+ if(message)message.textContent='انقطع الاتصال. سنحدّث حالة الرحلة عند عودته.';
+});
 window.addEventListener('mishwar-realtime',()=>{if(adminTripDetail){clearTimeout(adminTripDetail.timer);void readAdminTripDetail(adminTripDetail)}});
 window.addEventListener('online',()=>{if(adminTripDetail){clearTimeout(adminTripDetail.timer);void readAdminTripDetail(adminTripDetail)}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&adminTripDetail){adminTripDetail.failed=true;paintAdminTripTracking(adminTripDetail);clearTimeout(adminTripDetail.timer);void readAdminTripDetail(adminTripDetail)}});

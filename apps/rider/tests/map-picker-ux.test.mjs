@@ -11,6 +11,8 @@ function harness(){
   const focus=(id)=>()=>{focused=id};
   const confirm={disabled:true}, status={textContent:''}, title={focus:focus('title')};
   const trigger={blur(){},focus:focus('trigger'),isConnected:true};
+  const pickupReplacement={focus:focus('pickup-replacement')};
+  const destinationReplacement={focus:focus('destination-replacement')};
   const bar={setAttribute(){},set innerHTML(v){markup=v},remove(){markup=''}};
   const c={Event:class{},dispatchEvent(){},pickingTarget:null,candidatePoint:null,candidateSequence:0,candidateMarker:null,
     liveMap:{invalidateSize(){}},fitLocations(){fit++},closeAddressEditor(){},icon:()=>'',mapPin:()=>'',toast(){},
@@ -19,7 +21,7 @@ function harness(){
     reverseAddress:async p=>({...p,name:'عنوان اختباري'}),
     document:{body:{classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}},activeElement:trigger,
       createElement:()=>bar,addEventListener:(key,fn)=>handlers.set(key,fn)},
-    $:s=>({'#modal':{close(){}},'.map-wrap':{append(){}},'#map-pick-title':title,'#map-pick-bar':markup?bar:null,'#pick-coordinate':status,'[data-geo="confirm-pick"]':confirm})[s],
+    $:s=>({'#modal':{close(){}},'.map-wrap':{append(){}},'#map-pick-title':title,'#map-pick-bar':markup?bar:null,'#pick-coordinate':status,'[data-geo="confirm-pick"]':confirm,'[data-geo="pickup-map"]':pickupReplacement,'[data-geo="destination-map"]':destinationReplacement})[s],
   };
   c.window=c;
   const maps=source('maps.js'),start=maps.indexOf('let pickReturnFocus=');
@@ -67,4 +69,20 @@ test('map cancellation restores the calling search exactly once; map confirmatio
   h.c.startMapPick('pickup',{onCancel(){reopened++;}});
   h.c.finishMapPick();
   assert.equal(reopened,1);
+});
+
+test('map exit restores the tapped control even when it never received focus or was re-rendered',()=>{
+  const h=harness();
+  let focused='';
+  const tapped={isConnected:true,focus(){focused='tapped';}};
+  h.c.startMapPick('pickup',{trigger:tapped});
+  h.c.finishMapPick({restoreFocus:true});
+  assert.equal(focused,'tapped');
+  h.c.startMapPick('destination',{trigger:tapped});
+  tapped.isConnected=false;
+  h.c.finishMapPick({restoreFocus:true});
+  assert.equal(h.focused(),'destination-replacement');
+  const maps=source('maps.js');
+  assert.match(maps,/case 'pickup-map':startMapPick\('pickup',\{trigger:b\}\)/);
+  assert.match(maps,/case 'destination-map':startMapPick\('destination',\{trigger:b\}\)/);
 });

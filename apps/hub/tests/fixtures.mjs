@@ -1,8 +1,9 @@
 import{createHash}from'node:crypto';import{DatabaseSync}from'node:sqlite';import{readdirSync,readFileSync}from'node:fs';import{DOCUMENTS}from'../public/validation.js';
 const fixtureExecute=Symbol('fixtureExecute');
-export function makeEnv(seed=false){
- const db=new DatabaseSync(':memory:');
- for(const migration of readdirSync(new URL('../drizzle/',import.meta.url)).filter(name=>name.endsWith('.sql')).sort())db.exec(readFileSync(new URL('../drizzle/'+migration,import.meta.url),'utf8'));
+export function makeEnv(seed=false,{existingDatabase}={}){
+ if(existingDatabase&&seed)throw Error('Cannot reseed an existing fixture database');
+ const db=existingDatabase??new DatabaseSync(':memory:');
+ if(!existingDatabase)for(const migration of readdirSync(new URL('../drizzle/',import.meta.url)).filter(name=>name.endsWith('.sql')).sort())db.exec(readFileSync(new URL('../drizzle/'+migration,import.meta.url),'utf8'));
  const objects=new Map();
  const wrap=(sql,values=[])=>{
   const execute=()=>{const statement=db.prepare(sql);if(statement.columns().length){const results=statement.all(...values);return {results,success:true,meta:{changes:db.prepare('SELECT changes() AS n').get().n}}}return {results:[],success:true,meta:{changes:statement.run(...values).changes}}};
