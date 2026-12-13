@@ -37,3 +37,11 @@ test('commercial provider rejects negative metrics and invalid geometry without 
   globalThis.fetch=async()=>Response.json({routes:[route]});await assert.rejects(commercialRoad({TOMTOM_API_KEY:'local-only-fixture'},[a,z]));
  }
 });
+
+
+test('unconfigured staging routing rejects before fetching or caching any location',async()=>{
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;throw Error('must not run')};
+ await assert.rejects(drivingRoute({MISHWAR_STAGING:'1'},a,z),/مصدر مسارات معتمد/);
+ assert.equal(calls,0);
+});

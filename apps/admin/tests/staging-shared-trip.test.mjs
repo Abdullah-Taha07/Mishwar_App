@@ -38,7 +38,7 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   const db=makeEnv(true);
   let originalOpen=true;
   t.after(()=>{if(originalOpen)db.db.close();});
-  const workerEnv={...db,MISHWAR_STAGING:"1",OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
+  const workerEnv={...db,MISHWAR_STAGING:"1",MISHWAR_STAGING_OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
     MISHWAR_STAGING_RIDER_KEY:"r".repeat(48),MISHWAR_STAGING_ADMIN_KEY:"a".repeat(48)};
   const values={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",
     MISHWAR_STAGING_RIDER_KEY:workerEnv.MISHWAR_STAGING_RIDER_KEY,

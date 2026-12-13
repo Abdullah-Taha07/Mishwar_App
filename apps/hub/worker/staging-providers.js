@@ -18,6 +18,16 @@ export function isIsolatedStage(env, request) {
   return env.MISHWAR_STAGING === '1' || (request && STAGING_HOSTS.has(new URL(request.url).hostname));
 }
 
+function dedicatedStageRoute(value) {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    const endpoint = new URL(value);
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+        ['router.project-osrm.org', 'routing.openstreetmap.de'].includes(endpoint.hostname.replace(/\.$/, ''))) return undefined;
+    return endpoint.href;
+  } catch { return undefined; }
+}
+
 function dedicatedStageKey(value) {
   return typeof value === 'string' && value.length >= 32 ? value : undefined;
 }
@@ -25,6 +35,9 @@ function dedicatedStageKey(value) {
 export function isolatedStageBindings(env) {
   const result = {
     ...env,
+    MISHWAR_STAGING: '1',
+    OSRM_BASE_URL: dedicatedStageRoute(env.MISHWAR_STAGING_OSRM_BASE_URL),
+    OSRM_FALLBACK_URL: undefined,
     RIDER_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_RIDER_KEY),
     ADMIN_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_ADMIN_KEY),
     TOMTOM_ENABLED: 'false', MOYASAR_ENABLED: 'false', APPLE_PAY_ENABLED: 'false',

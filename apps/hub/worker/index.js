@@ -190,7 +190,7 @@ const worker = {
             
             if (['/internal/services','/internal/share'].includes(url.pathname)) {
                 if (!await secretMatches(request.headers.get('x-mishwar-key'),env.RIDER_SERVICE_KEY)) return json({error:'غير مسموح'},403);
-                return url.pathname === '/internal/services' ? json({features:providerReadiness(env)}) : sharedTrip(env,url.searchParams.get('token'));
+                return url.pathname === '/internal/services' ? json({features:providerReadiness(env),...(env.MISHWAR_STAGING==='1'?{stagingRoadConfigured:!!env.OSRM_BASE_URL}:{})}) : sharedTrip(env,url.searchParams.get('token'));
             }
             if(url.pathname.startsWith('/internal/places/'))return commercialPlaces(request,env);
             if(url.pathname==='/api/map-config')return json({provider:env.TOMTOM_MAPS_BROWSER_KEY?'TomTom':'OpenStreetMap',browserKey:env.TOMTOM_MAPS_BROWSER_KEY||null,googleMapsBrowserKey:env.GOOGLE_MAPS_BROWSER_KEY||null});

@@ -18,9 +18,9 @@ test('an older or partially published version stops before role probes', async (
 });
 
 test('all four role checks are mandatory after build parity, with no signed-in or field claim', async () => {
-  for (const [passed,status] of [[3,'role_checks_failed'],[4,'ready_for_signed_in_rehearsal']]) {
+  for (const [passed,stagingRoadConfigured,status] of [[3,true,'role_checks_failed'],[4,undefined,'staging_road_not_configured'],[4,false,'staging_road_not_configured'],[4,true,'route_configured_accounts_unverified']]) {
     const result = await stagingReleasePreflight(manifest, {
-      parity:parity(4),probeRoles:async()=>({passed,total:4}),
+      parity:parity(4),probeRoles:async()=>({passed,total:4,stagingRoadConfigured}),
     });
     assert.equal(result.status,status);
     assert.equal(result.expectedRevision,manifest.revision);

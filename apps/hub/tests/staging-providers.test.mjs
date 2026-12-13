@@ -59,3 +59,27 @@ test('staging service-status reports inherited native-push and payment flags ina
   assert.equal(status.payments, false);
   assert.equal(status.applepay, false);
 });
+
+
+test('stage accepts only its dedicated HTTPS route endpoint, never inherited routing or public demos',()=>{
+  const env={OSRM_BASE_URL:'https://inherited.example.test',OSRM_FALLBACK_URL:'https://fallback.example.test'};
+  for(const value of [undefined,'http://route.example.test','https://router.project-osrm.org.','https://routing.openstreetmap.de/routed-car','https://route.example.test/?key=test']){
+    const stage=isolatedStageBindings({...env,MISHWAR_STAGING_OSRM_BASE_URL:value});
+    assert.equal(stage.MISHWAR_STAGING,'1');
+    assert.equal(stage.OSRM_BASE_URL,undefined);
+    assert.equal(stage.OSRM_FALLBACK_URL,undefined);
+  }
+  assert.equal(isolatedStageBindings({...env,MISHWAR_STAGING_OSRM_BASE_URL:'https://stage-route.example.test/router'}).OSRM_BASE_URL,'https://stage-route.example.test/router');
+});
+
+test('stage status exposes only a routing configuration flag, not the endpoint',async t=>{
+  const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
+  const read=async settings=>worker.fetch(new Request(stage+'/internal/services',{headers:{'x-mishwar-key':key}}),{...env,MISHWAR_STAGING_RIDER_KEY:key,...settings},{});
+  for(const [settings,configured] of [[{OSRM_BASE_URL:'https://private.example.test'},false],[{MISHWAR_STAGING_OSRM_BASE_URL:'https://private.example.test'},true]]){
+    const reply=await read(settings);
+    assert.equal(reply.status,200);
+    const value=await reply.text();
+    assert.equal(JSON.parse(value).stagingRoadConfigured,configured);
+    assert.doesNotMatch(value,/private[.]example/);
+  }
+});

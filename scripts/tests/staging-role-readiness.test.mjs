@@ -41,3 +41,15 @@ test("native notifications must not be ready in the isolated stage",async()=>{
   assert.equal(result.passed,3);
   assert.equal(result.checks[0].result,"provider_enabled");
 });
+
+test("road configuration is reported separately without revealing the route endpoint",async()=>{
+  const body={features:features.map(id=>({id,ready:false})),stagingRoadConfigured:true,internal:'hidden.test'};
+  const enabled=await stagingRoleReadiness({fetcher:fixture(Response.json(body))});
+  assert.equal(enabled.stagingRoadConfigured,true);
+  assert.doesNotMatch(JSON.stringify(enabled),/hidden/);
+  for(const value of ['true',null,false]){
+    const disabled=await stagingRoleReadiness({fetcher:fixture(Response.json({...body,stagingRoadConfigured:value}))});
+    assert.equal(disabled.stagingRoadConfigured,false);
+    assert.equal(disabled.passed,4);
+  }
+});
