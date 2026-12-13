@@ -886,3 +886,33 @@ test('a proposed fare is not displayed as a category price before the server acc
   assert.match(category(),/23[.]00/);
   assert.equal(h.calls.some(x=>x.body?.action==='live_book'),false);
 });
+
+test('reservation quote review waits for the same in-flight fare without sending a duplicate',async()=>{
+ const h=harness({ride:null});await flush();const pending=deferred();h.c.carArt=()=>'';h.c.state.tier='economy';
+ h.c.pickupPoint={lat:24.7,lng:46.6,name:'Fixture pickup',source:'manual'};
+ h.c.state.destination={lat:24.71,lng:46.61,name:'Fixture destination'};
+ h.state.handler=(_,body)=>body?.action==='live_quote'?pending.promise:undefined;
+ const first=h.c.getMishwarBookingQuote();
+ let reviewed=false;
+ const review=h.c.getMishwarBookingQuote().then(q=>{reviewed=true;return q});
+ await flush();
+ assert.equal(reviewed,false);
+ assert.equal(h.calls.filter(x=>x.body?.action==='live_quote').length,1);
+ pending.resolve(response({accountKey:A,id:'fixture-quote',fare:2400,discount:0,category:'economy',expiresAt:'2030-01-01T00:00:00Z'}));
+ assert.equal((await first).id,'fixture-quote');
+ assert.equal((await review).id,'fixture-quote');
+ assert.equal(h.c.getMishwarReservationReview().quoteId,'fixture-quote');
+ assert.equal(h.calls.some(x=>x.body?.action==='live_book'),false);
+});
+
+test('a pending fare response cannot be returned for a destination changed before the response',async()=>{
+ const h=harness({ride:null});await flush();const pending=deferred();h.c.carArt=()=>'';h.c.state.tier='economy';
+ h.c.pickupPoint={lat:24.7,lng:46.6,name:'Fixture pickup',source:'manual'};
+ h.c.state.destination={lat:24.71,lng:46.61,name:'Old destination'};
+ h.state.handler=(_,body)=>body?.action==='live_quote'?pending.promise:undefined;
+ const first=h.c.getMishwarBookingQuote();
+ h.c.state.destination={lat:24.73,lng:46.63,name:'New destination'};
+ pending.resolve(response({accountKey:A,id:'old-quote',fare:2400,discount:0,category:'economy',expiresAt:'2030-01-01T00:00:00Z'}));
+ assert.equal(await first,null);
+ assert.equal(h.c.getMishwarReservationReview(),null);
+});
