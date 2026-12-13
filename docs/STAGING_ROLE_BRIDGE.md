@@ -32,3 +32,15 @@ response through its canonical host, the captain health response, and a signed-i
 admin read using a staging account. Verify the actual same trip ID across all
 three using isolated test records before inviting a field trial. None of these
 checks alone constitutes physical-device or commercial acceptance.
+
+To compare staging against the recorded Dec 12 release without using mutable
+local build output, run:
+
+```sh
+node scripts/staging-build-parity.mjs --manifest docs/evidence/STAGING_BUILD_657e077.json
+```
+
+For a new candidate, record each fingerprint from artifacts built from the
+exact reviewed revision, not from the live probes. The probe reports observed
+versus expected build fingerprints; it does not attest Git provenance or field
+acceptance. Never use the old manifest as evidence for new code.
