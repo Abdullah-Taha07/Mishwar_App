@@ -16,7 +16,25 @@ window.syncDriverOffers=offers=>{
   if(!document.hidden)beep();
  },4500);
 };
-function tick(){document.querySelectorAll('[data-offer-clock]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Date.parse(el.dataset.offerClock)-Date.now())/1000));el.textContent=String(seconds);el.closest('.offer-countdown')?.classList.toggle('ending',seconds<=10);if(!seconds){el.closest('article')?.querySelectorAll('button').forEach(b=>b.disabled=true);refresh()}})}setInterval(tick,1000);
+let expiredDeadlines=new Set();
+function tick(){
+ if(document.hidden)return;
+ const currentExpired=new Set(),now=Date.now();
+ document.querySelectorAll('[data-offer-clock]').forEach(el=>{
+  const deadline=Date.parse(el.dataset.offerClock);
+  const seconds=Number.isFinite(deadline)?Math.max(0,Math.ceil((deadline-now)/1000)):0;
+  el.textContent=String(seconds);
+  el.closest('.offer-countdown')?.classList.toggle('ending',seconds<=10);
+  if(seconds)return;
+  el.closest('article')?.querySelectorAll('button').forEach(b=>b.disabled=true);
+  if(Number.isFinite(deadline))currentExpired.add(deadline);
+ });
+ // A stale offer retained after a failed read must not force a read every second.
+ const newlyExpired=[...currentExpired].some(deadline=>!expiredDeadlines.has(deadline));
+ expiredDeadlines=currentExpired;
+ if(newlyExpired)refresh();
+}
+setInterval(tick,1000);
 /* MISHWAR_SHEET_STOPS_V3: smooth rider/captain map sheet with minimum 10 percent. */
 const sheetStops=Object.freeze([10,25,35,50,65,80,90]);
 let sheetPercent=35;
