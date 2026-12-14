@@ -7,16 +7,16 @@ const good=()=>Response.json({version:"v-abcdef123456"});
 test("fixed staging probes omit credentials, reject redirects and never grant field acceptance",async()=>{
   const observed=[];
   const report=await stagingBuildParity({readBuild,fetcher:async(url,options)=>{
-    observed.push(url.hostname);
-    assert.equal(url.pathname,"/version.json");
+    observed.push(url.hostname+url.pathname);
     assert.equal(options.method,"GET");
     assert.equal(options.credentials,"omit");
     assert.equal(options.redirect,"error");
     return good();
   }});
   assert.deepEqual(observed.sort(),[
-    "mishwar-admin-staging.vercel.app","mishwar-api-staging.abduuallah3.workers.dev",
-    "mishwar-captain-staging.vercel.app","mishwar-rider-staging.vercel.app"
+    "mishwar-admin-staging.vercel.app/version.json",
+    "mishwar-captain-staging.vercel.app/api/staging-release",
+    "mishwar-captain-staging.vercel.app/version.json","mishwar-rider-staging.vercel.app/version.json"
   ]);
   assert.equal(report.matched,4);
   assert.equal(report.fieldAcceptance,false);
@@ -24,7 +24,7 @@ test("fixed staging probes omit credentials, reject redirects and never grant fi
 test("distinguishes an old build, missing endpoint and unrelated content",async()=>{
   const report=await stagingBuildParity({readBuild,fetcher:async url=>{
     if(url.hostname.includes("admin")) return new Response(null,{status:404});
-    if(url.hostname.includes("captain")) return Response.json({version:"v-123456abcdef"});
+    if(url.hostname.includes("captain") && url.pathname==="/version.json") return Response.json({version:"v-123456abcdef"});
     if(url.hostname.includes("rider")) return new Response("<html/>",{headers:{"content-type":"text/html"}});
     return good();
   }});
@@ -43,7 +43,7 @@ test("a pinned manifest ignores rebuilt local dist and checks each host against 
   const report=await stagingBuildParity({
     manifest:{revision,versions},
     readBuild:async()=>assert.fail("local dist must not be consulted"),
-    fetcher:async url=>Response.json({version:url.hostname.includes("workers.dev") ? versions.captain :
+    fetcher:async url=>Response.json({version:url.pathname==="/api/staging-release" ? versions.captain :
       versions[url.hostname.split("-")[1]]})
   });
   assert.equal(report.expectedRevision,revision);
@@ -62,4 +62,16 @@ test("an incomplete, malformed or unexpected manifest fails closed without conta
     {revision,versions:{rider:validVersions.rider}}]){
     await assert.rejects(stagingBuildParity({...options,manifest}),/Expected manifest/);
   }
+});
+
+test("private Worker denial never falls back to a public fingerprint", async()=>{
+  const requests=[];
+  const report=await stagingBuildParity({readBuild,fetcher:async url=>{
+    requests.push(url.href);
+    return url.pathname==="/api/staging-release" ? new Response(null,{status:403}) : good();
+  }});
+  assert.equal(report.matched,3);
+  assert.equal(report.results[3].status,403);
+  assert.equal(requests.length,4);
+  assert.ok(requests.every(url=>new URL(url).hostname.endsWith("-staging.vercel.app")));
 });
