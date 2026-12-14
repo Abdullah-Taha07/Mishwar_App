@@ -83,3 +83,18 @@ test('stage status exposes only a routing configuration flag, not the endpoint',
     assert.doesNotMatch(value,/private[.]example/);
   }
 });
+
+test('the staging fare gateway reports unconfigured routes before writing rate limits or calling a provider',async t=>{
+ const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
+ const input={pickup:{name:'Test start',lat:24.7,lng:46.6},destination:{name:'Test end',lat:24.71,lng:46.61}};
+ const read=k=>worker.fetch(new Request(stage+'/internal/route-estimate',{method:'POST',
+  headers:{'x-mishwar-key':k,'content-type':'application/json'},body:JSON.stringify(input)}),
+  {...env,MISHWAR_STAGING_RIDER_KEY:key,OSRM_BASE_URL:'https://inherited.example.test'},{});
+ assert.equal((await read('not-authorized')).status,403);
+ const response=await read(key);
+ assert.equal(response.status,503);
+ assert.match(response.headers.get('cache-control'),/no-store/);
+ assert.equal((await response.json()).code,'STAGING_ROUTE_NOT_CONFIGURED');
+ assert.equal(env.db.prepare('SELECT count(*) AS n FROM route_rate_limits').get().n,0);
+ assert.equal(env.db.prepare('SELECT count(*) AS n FROM road_route_cache').get().n,0);
+});
