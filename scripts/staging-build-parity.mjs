@@ -5,7 +5,8 @@ const targets = [
   ["rider","rider","https://mishwar-rider-staging.vercel.app"],
   ["captain","hub","https://mishwar-captain-staging.vercel.app"],
   ["admin","admin","https://mishwar-admin-staging.vercel.app"],
-  ["worker","hub","https://mishwar-api-staging.abduuallah3.workers.dev"]
+  // Use the fixed, protected Captain gateway; do not probe the public Worker asset.
+  ["worker","hub","https://mishwar-captain-staging.vercel.app","/api/staging-release"]
 ];
 const valid = value => typeof value === "string" && /^v-[a-f0-9]{12}$/.test(value);
 
@@ -30,14 +31,14 @@ function expectedSnapshot(manifest) {
 export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion, manifest} = {}) {
   const snapshot=manifest===undefined ? null : expectedSnapshot(manifest);
   // Refuse to probe until each expected fingerprint is valid.
-  const inputs = await Promise.all(targets.map(async ([role,app,origin])=>{
+  const inputs = await Promise.all(targets.map(async ([role,app,origin,path="/version.json"])=>{
     const expected=snapshot ? snapshot.versions[role] : await readBuild(app);
     if (!valid(expected)) throw Error(`Missing or invalid local build fingerprint: ${role}`);
-    return {role,origin,expected};
+    return {role,origin,path,expected};
   }));
-  const results = await Promise.all(inputs.map(async ({role,origin,expected})=>{
+  const results = await Promise.all(inputs.map(async ({role,origin,path,expected})=>{
     try {
-      const response=await fetcher(new URL("/version.json",origin),{
+      const response=await fetcher(new URL(path,origin),{
         method:"GET", redirect:"error", credentials:"omit", cache:"no-store",
         signal:AbortSignal.timeout(10000),
       });

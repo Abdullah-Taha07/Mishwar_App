@@ -46,3 +46,26 @@ test("private staging Worker rejects missing and incorrect gateway keys before n
   assert.equal((await hub.fetch(request,env,{})).status,204);
   assert.equal((await hub.fetch(req(production,productionCaptain),{MISHWAR_STAGING_REQUIRE_GATEWAY:"1"},{})).status,204);
 });
+
+test("staging release fingerprint requires the protected Worker and a valid gateway key", async(t)=>{
+  const key="a".repeat(64);
+  const env={MISHWAR_STAGING:"1",MISHWAR_STAGING_REQUIRE_GATEWAY:"1",MISHWAR_STAGING_GATEWAY_KEY:key,
+    get DB(){assert.fail("fingerprint route touched DB");}};
+  const version="v-012345abcdef";
+  t.mock.method(globalThis,"atob",()=>JSON.stringify({version,unexpected:key}));
+  const req=(origin,method="GET",secret=key)=>new Request(origin+"/api/staging-release",{method,
+    headers:secret?{"X-Mishwar-Stage-Gateway":secret}:{}});
+  assert.equal((await hub.fetch(req(stage,"GET",""),env,{})).status,403);
+  assert.equal((await hub.fetch(req(stage,"GET","b".repeat(64)),env,{})).status,403);
+  assert.equal((await hub.fetch(req(production),{},{})).status,404);
+  assert.equal((await hub.fetch(req(stage),{MISHWAR_STAGING:"1"},{})).status,404);
+  assert.equal((await hub.fetch(req(stage,"POST"),env,{})).status,405);
+  assert.equal((await hub.fetch(req(stage),env,{})).status,503);
+  try{
+    globalThis.ASSETS={"/version.json":{data:"test"}};
+    const response=await hub.fetch(req(stage),env,{});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.deepEqual(await response.json(),{version});
+  }finally{delete globalThis.ASSETS;}
+});
