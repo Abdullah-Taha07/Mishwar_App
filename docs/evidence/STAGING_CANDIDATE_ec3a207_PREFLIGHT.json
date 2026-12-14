@@ -1,0 +1,49 @@
+{
+  "checkedAt": "2026-12-14T00:38Z",
+  "sourceBuilds": {
+    "rider": "passed",
+    "captain": "passed",
+    "admin": "passed"
+  },
+  "preflightExit": 1,
+  "expectedRevision": "ec3a207ea6eda68fb131de7ee9bf01c16dc4e8dd",
+  "status": "build_mismatch",
+  "build": {
+    "matched": 0,
+    "total": 4,
+    "expectedRevision": "ec3a207ea6eda68fb131de7ee9bf01c16dc4e8dd",
+    "revisionVerifiedByProbe": false,
+    "fieldAcceptance": false,
+    "resourceIsolation": "not_checked_by_probe",
+    "results": [
+      {
+        "role": "rider",
+        "expected": "v-244465055479",
+        "observed": "v-1449c7da468b",
+        "result": "mismatch"
+      },
+      {
+        "role": "captain",
+        "expected": "v-369cd35f4536",
+        "observed": "v-d2f0c46d9ae2",
+        "result": "mismatch"
+      },
+      {
+        "role": "admin",
+        "expected": "v-4a1dc5fe2200",
+        "observed": "v-24756fa8334a",
+        "result": "mismatch"
+      },
+      {
+        "role": "worker",
+        "expected": "v-369cd35f4536",
+        "observed": "v-d2f0c46d9ae2",
+        "result": "mismatch"
+      }
+    ]
+  },
+  "roleStatus": null,
+  "routeProbe": null,
+  "adminSignedIn": false,
+  "fieldAcceptance": false
+}
