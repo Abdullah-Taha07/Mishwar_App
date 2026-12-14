@@ -29,12 +29,13 @@ export async function stagingRoleReadiness({fetcher=fetch} = {}) {
       const status = response.status;
       if (status!==expected) return {role,status,result:"unexpected_http"};
       if (!/^application\/json\b/i.test(response.headers.get("content-type")||"")) return {role,status,result:"invalid_status"};
-      return {role,status,result:validate(role,await response.json())};
+      const body=await response.json(),result=validate(role,body);
+      return {role,status,result,...(role==="rider"&&result==="ok"?{stagingRoadConfigured:body.stagingRoadConfigured===true}:{})};
     } catch {
       return {role,result:"probe_error"};
     }
   }));
-  return {passed:checks.filter(x=>x.result==="ok").length,total:checks.length,adminSignedIn:false,fieldAcceptance:false,checks};
+  return {passed:checks.filter(x=>x.result==="ok").length,total:checks.length,stagingRoadConfigured:checks.find(x=>x.role==="rider")?.stagingRoadConfigured===true,adminSignedIn:false,fieldAcceptance:false,checks};
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){

@@ -119,8 +119,8 @@ test('expiry removes GPS and search bias without silently choosing a manual repl
   assert.equal(h.tracker.current(), null); assert.equal(h.state.search.at(-1), null); assert.equal(h.state.statuses.at(-1).value, 'stale'); assert.equal(h.state.points.length, 1);
 });
 test('a slow geocoder cannot commit a sample after its freshness deadline', async () => {
-  const pending = deferred(), h = harness({reverse: () => pending.promise}); h.tracker.start(); h.fix(); await flush();
-  await h.advance(30001); pending.resolve({name: 'Expired address'}); await flush(); assert.equal(h.state.points.length, 0); assert.equal(h.state.statuses.at(-1).value, 'stale');
+  const pending = deferred(), h = harness({reverse: () => pending.promise}); h.tracker.start(); h.fix(position({observedAt:EPOCH-29000})); await flush();
+  await h.advance(3001); pending.resolve({name: 'Expired address'}); await flush(); assert.equal(h.state.points.length, 0); assert.equal(h.state.statuses.at(-1).value, 'stale');
 });
 test('reverse labels cannot alter GPS coordinates, source, accuracy or observed time', async () => {
   const h = harness({reverse: async () => ({name: 'Label', lat: 0, lng: 0, accuracy: 1, observedAt: EPOCH + 100000, source: 'manual'})});
@@ -172,4 +172,13 @@ test('synchronous watch errors and thrown registration errors release state safe
   ]) {
     const h = harness({geolocation: geo}); assert.equal(h.tracker.start({explicit: true}), false); assert.equal(h.tracker.current(), null); assert.ok(['denied', 'unavailable'].includes(h.state.statuses.at(-1).value));
   }
+});
+
+test('a hanging address service cannot prevent the rider from using a fresh GPS pickup', async () => {
+ const pending=deferred(),h=harness({reverse:()=>pending.promise});
+ h.tracker.start();h.fix();await h.advance(2999);assert.equal(h.state.points.length,0);
+ await h.advance(1);assert.equal(h.state.points.length,1);
+ assert.equal(h.state.points[0].resolved,false);assert.equal(h.state.points[0].observedAt,EPOCH);
+ assert.equal(h.state.statuses.at(-1).value,'live');
+ pending.resolve({name:'Late address'});await flush();assert.equal(h.state.points.length,1);
 });

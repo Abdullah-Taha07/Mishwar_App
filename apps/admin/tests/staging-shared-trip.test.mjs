@@ -38,7 +38,7 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   const db=makeEnv(true);
   let originalOpen=true;
   t.after(()=>{if(originalOpen)db.db.close();});
-  const workerEnv={...db,MISHWAR_STAGING:"1",OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
+  const workerEnv={...db,MISHWAR_STAGING:"1",MISHWAR_STAGING_OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
     MISHWAR_STAGING_RIDER_KEY:"r".repeat(48),MISHWAR_STAGING_ADMIN_KEY:"a".repeat(48)};
   const values={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",
     MISHWAR_STAGING_RIDER_KEY:workerEnv.MISHWAR_STAGING_RIDER_KEY,
@@ -62,8 +62,29 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   });
 
   const pass=(value,status,label)=>{assert.equal(value.status,status,label+" : "+(value.body?.error||""));return value.body;};
+  // Prove the guest-facing gateway propagates the blocked state, then resume
+  // with the explicitly configured synthetic route before any booking.
   const riderCookie="__Host-mishwar_sid="+db.verifiedToken("stage-fixture-rider");
   const rider=body=>nodeCall(riderGateway,riderOrigin,"/api/live",{body,cookie:riderCookie});
+  const estimate=()=>nodeCall(riderGateway,riderOrigin,"/api/estimate",{
+    body:{action:"estimate",pickup,destination,category:"economy"}});
+  delete workerEnv.MISHWAR_STAGING_OSRM_BASE_URL;
+  const blocked=await estimate();
+  assert.equal(pass(blocked,503,"unconfigured staging estimate").code,"STAGING_ROUTE_NOT_CONFIGURED");
+  const signedInBlocked=await rider({action:"live_quote",pickup,destination,category:"economy"});
+  assert.equal(pass(signedInBlocked,503,"signed-in rider blocked price").code,"STAGING_ROUTE_NOT_CONFIGURED");
+  assert.deepEqual(outbound,[workerOrigin,workerOrigin]);
+  assert.equal(db.db.prepare("SELECT count(*) AS n FROM route_rate_limits").get().n,0);
+  assert.equal(db.db.prepare("SELECT count(*) AS n FROM ride_quotes").get().n,0);
+  workerEnv.MISHWAR_STAGING_OSRM_BASE_URL=routeFixture;
+  const preview=pass(await estimate(),200,"configured staging estimate");
+  assert.equal(preview.provider,"OSRM");
+  assert.equal(preview.demoProvider,false);
+  assert.equal(preview.fallbackUsed,false);
+  assert.equal(preview.distanceMeters,2200);
+  assert.ok(preview.fare>0);
+  assert.equal(db.db.prepare("SELECT count(*) AS n FROM ride_quotes").get().n,0);
+
   const login=await nodeCall(ownerLogin,adminOrigin,"/api/admin-auth/login",
     {body:{password:ownerPassword},query:{action:"login"}});
   assert.equal(pass(login,200,"admin normal login").authenticated,true);

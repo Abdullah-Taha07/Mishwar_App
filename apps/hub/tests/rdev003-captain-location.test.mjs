@@ -121,3 +121,16 @@ test('only accepted captain availability beeps; leaving while locating sends not
   assert.equal(beeps,mode==='confirmed'?1:0,mode);
  }
 });
+
+test('captain GPS restarts after a browser reports failure during watch registration',async()=>{
+ const h=harness({available:false});
+ const geo=h.c.navigator.geolocation,start=geo.watchPosition;
+ geo.watchPosition=(ok,fail)=>{geo.watchPosition=start;fail({code:2});return 99};
+ h.c.data.available=true;h.c.syncCaptainGPS();
+ assert.equal(h.c.captainLocationState,'gps-unavailable');
+ assert.deepEqual(h.cleared,[99]);
+ await h.advance(6000);assert.equal(h.watches.length,1);
+ h.send(h.sample());await flush();
+ assert.equal(h.c.captainLocationState,'published');
+ assert.equal(h.requests.length,1);
+});

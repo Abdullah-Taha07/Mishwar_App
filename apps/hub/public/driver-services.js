@@ -27,7 +27,7 @@ function startWatch(){
  if(watch!==null||pageInactive||sessionBlocked||captainAuthBlocked||permissionDenied||Date.now()<retryAt)return;
  if(!navigator.geolocation){gpsFailure({code:2});return}
  const epoch=++watchEpoch;
- try{watch=navigator.geolocation.watchPosition(position=>{
+ try{const id=navigator.geolocation.watchPosition(position=>{
   if(epoch!==watchEpoch||pageInactive||sessionBlocked||captainAuthBlocked)return;
   const c=position?.coords,at=position?.timestamp;lastAccuracy=c?.accuracy;
   if(!c||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180||!Number.isFinite(c.accuracy)||c.accuracy<0||c.accuracy>150||!Number.isFinite(at)||at>Date.now()+5000||Date.now()-at>30000||at<=lastCapturedAt){setLocationState('waiting-for-valid-gps');return}
@@ -37,7 +37,10 @@ function startWatch(){
   window.updateCaptainLiveMap?.(data?.current);setLocationState(navigator.onLine===false?'offline':'gps-ready');
   for(const task of waiting.splice(0)){clearTimeout(task.timer);task.resolve(next)}
   void window.publishCaptainLocation();
- },error=>{if(epoch===watchEpoch)gpsFailure(error)},{enableHighAccuracy:true,timeout:15000,maximumAge:5000})}catch(error){gpsFailure(error)}
+ },error=>{if(epoch===watchEpoch)gpsFailure(error)},{enableHighAccuracy:true,timeout:15000,maximumAge:5000});
+  if(epoch!==watchEpoch){navigator.geolocation?.clearWatch(id);return}
+  watch=id;
+ }catch(error){if(epoch===watchEpoch)gpsFailure(error)}
 }
 function syncGPS(fromSession=false){
  const owner=String(data?.captain?.id||'');

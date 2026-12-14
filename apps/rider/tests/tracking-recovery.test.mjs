@@ -218,9 +218,9 @@ function liveHarness(fetcher,{full=false}={}){
     Object.assign(h.c,{state:{stage:'home',destination:null,tier:'economy'},pickupPoint:null,searchNote:'',timer:null,render(){},setStage(){},getDemoFare:()=>({price:24}),esc:String,icon:()=>'',carArt:()=>'',toast(){},closeAddressEditor(){},drawMishwarRoute(){},matchMedia:()=>({matches:false,addEventListener(){}}),queueMicrotask,sectionModal(){},fitLocations(){},setRiderRatings(){}});
     vm.runInContext(file('live-booking.js'),h.c);
   }else{
-    const source=file('live-booking.js'),start=source.indexOf('let trackingRead=null;'),end=source.indexOf('function resumeTracking()');
+    const source=file('live-booking.js'),start=source.indexOf('async function api('),end=source.indexOf('function resumeTracking()');
     assert.ok(start>=0&&end>start);
-    vm.runInContext(source.slice(start,end)+'\nglobalThis.callLive=api;',h.c);
+    vm.runInContext('let trackingRead=null;\n'+source.slice(start,end)+'\nglobalThis.callLive=api;',h.c);
   }
   return h;
 }

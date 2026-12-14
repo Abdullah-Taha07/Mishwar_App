@@ -59,3 +59,42 @@ test('staging service-status reports inherited native-push and payment flags ina
   assert.equal(status.payments, false);
   assert.equal(status.applepay, false);
 });
+
+
+test('stage accepts only its dedicated HTTPS route endpoint, never inherited routing or public demos',()=>{
+  const env={OSRM_BASE_URL:'https://inherited.example.test',OSRM_FALLBACK_URL:'https://fallback.example.test'};
+  for(const value of [undefined,'http://route.example.test','https://router.project-osrm.org.','https://routing.openstreetmap.de/routed-car','https://route.example.test/?key=test']){
+    const stage=isolatedStageBindings({...env,MISHWAR_STAGING_OSRM_BASE_URL:value});
+    assert.equal(stage.MISHWAR_STAGING,'1');
+    assert.equal(stage.OSRM_BASE_URL,undefined);
+    assert.equal(stage.OSRM_FALLBACK_URL,undefined);
+  }
+  assert.equal(isolatedStageBindings({...env,MISHWAR_STAGING_OSRM_BASE_URL:'https://stage-route.example.test/router'}).OSRM_BASE_URL,'https://stage-route.example.test/router');
+});
+
+test('stage status exposes only a routing configuration flag, not the endpoint',async t=>{
+  const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
+  const read=async settings=>worker.fetch(new Request(stage+'/internal/services',{headers:{'x-mishwar-key':key}}),{...env,MISHWAR_STAGING_RIDER_KEY:key,...settings},{});
+  for(const [settings,configured] of [[{OSRM_BASE_URL:'https://private.example.test'},false],[{MISHWAR_STAGING_OSRM_BASE_URL:'https://private.example.test'},true]]){
+    const reply=await read(settings);
+    assert.equal(reply.status,200);
+    const value=await reply.text();
+    assert.equal(JSON.parse(value).stagingRoadConfigured,configured);
+    assert.doesNotMatch(value,/private[.]example/);
+  }
+});
+
+test('the staging fare gateway reports unconfigured routes before writing rate limits or calling a provider',async t=>{
+ const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
+ const input={pickup:{name:'Test start',lat:24.7,lng:46.6},destination:{name:'Test end',lat:24.71,lng:46.61}};
+ const read=k=>worker.fetch(new Request(stage+'/internal/route-estimate',{method:'POST',
+  headers:{'x-mishwar-key':k,'content-type':'application/json'},body:JSON.stringify(input)}),
+  {...env,MISHWAR_STAGING_RIDER_KEY:key,OSRM_BASE_URL:'https://inherited.example.test'},{});
+ assert.equal((await read('not-authorized')).status,403);
+ const response=await read(key);
+ assert.equal(response.status,503);
+ assert.match(response.headers.get('cache-control'),/no-store/);
+ assert.equal((await response.json()).code,'STAGING_ROUTE_NOT_CONFIGURED');
+ assert.equal(env.db.prepare('SELECT count(*) AS n FROM route_rate_limits').get().n,0);
+ assert.equal(env.db.prepare('SELECT count(*) AS n FROM road_route_cache').get().n,0);
+});
