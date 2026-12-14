@@ -88,9 +88,15 @@
       latestObservedAt = point.observedAt;
       const sequence = ++fixSequence;
       last = {...point}; onSearch({...point}); armExpiry(epoch, point);
-      let named;
-      try { named = await reverse({...point}); }
-      catch { named = {resolved: false}; }
+      let named, labelDeadline;
+      try {
+        // An address label is optional; do not hold a valid GPS fix waiting for it.
+        const fallback = new Promise(resolve => {
+          labelDeadline = schedule(() => resolve({resolved:false}), 3000);
+        });
+        named = await Promise.race([reverse({...point}), fallback]);
+      } catch { named = {resolved:false}; }
+      finally { if (labelDeadline !== undefined) cancel(labelDeadline); }
       if (epoch !== generation || sequence !== fixSequence || !active || !allowedToApply()) return;
       const fresh = inspect(point, now());
       if (!fresh.ok) { current(); return; }
