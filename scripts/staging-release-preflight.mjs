@@ -17,7 +17,7 @@ export async function stagingReleasePreflight(manifest, {
     ? await probeRoute(routeFixture) : null;
   return {
     expectedRevision: build.expectedRevision,
-    status: routeProbe ? (routeProbe.result === 'estimate_verified' ? 'route_estimate_verified_accounts_unverified' : 'stage_route_probe_failed') : status,
+    status: routeProbe ? (routeProbe.result === 'estimate_verified' ? 'route_estimate_verified_accounts_unverified' : routeProbe.result==='staging_road_not_configured' ? 'staging_road_not_configured' : 'stage_route_probe_failed') : status,
     build, roleStatus, routeProbe, adminSignedIn: false, fieldAcceptance: false,
   };
 }

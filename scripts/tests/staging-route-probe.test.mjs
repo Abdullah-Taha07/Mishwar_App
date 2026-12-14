@@ -41,3 +41,16 @@ test('a cached, undated or future quote is not proof of a current provider respo
   assert.deepEqual(result,{result:'estimate_freshness_unverified'});
  }
 });
+
+test('provider configuration withdrawn between health and estimate blocks preflight without exposing the response body',async()=>{
+ const options={parity:async()=>({total:4,matched:4}),probeRoles:async()=>({total:4,passed:4,stagingRoadConfigured:true}),routeFixture:points};
+ const run=code=>stagingReleasePreflight({}, {...options,
+  probeRoute:fixture=>stagingRouteProbe(fixture,{fetcher:async()=>Response.json({code,error:'private fixture'},{status:503})})});
+ const blocked=await run('STAGING_ROUTE_NOT_CONFIGURED');
+ assert.equal(blocked.status,'staging_road_not_configured');
+ assert.deepEqual(blocked.routeProbe,{result:'staging_road_not_configured',httpStatus:503});
+ assert.equal(blocked.fieldAcceptance,false);
+ const unknown=await run('another_failure');
+ assert.equal(unknown.status,'stage_route_probe_failed');
+ assert.deepEqual(unknown.routeProbe,{result:'estimate_rejected',httpStatus:503});
+});

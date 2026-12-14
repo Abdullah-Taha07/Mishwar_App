@@ -13,7 +13,13 @@ export async function stagingRouteProbe(fixture,{fetcher=fetch,now=Date.now}={})
     const res=await fetcher(url,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
       headers:{'content-type':'application/json','accept':'application/json'},
       body:JSON.stringify({action:'estimate',pickup,destination,category:'economy'}),signal:AbortSignal.timeout(15000)});
-    if(!res.ok)return {result:'estimate_rejected',httpStatus:res.status};
+    if(!res.ok){
+      if(res.status===503&&/^application\/json\b/i.test(res.headers.get('content-type')||'')){
+        const failure=await res.json().catch(()=>null);
+        if(failure?.code==='STAGING_ROUTE_NOT_CONFIGURED')return {result:'staging_road_not_configured',httpStatus:503};
+      }
+      return {result:'estimate_rejected',httpStatus:res.status};
+    }
     if(!/^application\/json\b/i.test(res.headers.get('content-type')||''))return {result:'invalid_estimate'};
     const road=await res.json();
     if(road?.provider!=='OSRM'||road.demoProvider!==false||road.fallbackUsed!==false||road.stale===true||
