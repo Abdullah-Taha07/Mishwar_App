@@ -6,6 +6,7 @@ workers_dev = true
 
 [vars]
 MISHWAR_STAGING = "1"
+MISHWAR_STAGING_REQUIRE_GATEWAY = "1"
 
 [[d1_databases]]
 binding = "DB"

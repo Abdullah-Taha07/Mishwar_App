@@ -20,7 +20,7 @@ test("captain API production target is host-gated and unmatched hosts fail befor
   for (const other of ["mishwar-captain-staging.vercel.app", "mishwar-captain-git-feature.vercel.app", official + ".example.com", "mishwar-captainXvercelXapp", "localhost"]) {
     assert.equal(host.test(other), false, other);
   }
-  assert.equal(staging.destination,"https://mishwar-api-staging.abduuallah3.workers.dev/api/:path*");
+  assert.equal(staging.destination,"/api/staging-gateway");
   const stageHost = new RegExp(staging.has[0].value,"i");
   assert.equal(staging.has[0].type,"host");
   assert.equal(stageHost.test("mishwar-captain-staging.vercel.app"),true);

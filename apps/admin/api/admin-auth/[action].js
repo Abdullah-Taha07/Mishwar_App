@@ -1,4 +1,4 @@
-import {configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
+import {stagingGatewayHeaders, configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -59,7 +59,7 @@ export default async function handler(req, res) {
     // limiter when the operational bridge is configured, as it is for protected APIs.
     if(hub && serviceKey){
       try{
-        const auditResponse=await fetch(hub+'/internal/administration/staff-auth/owner-attempt',{method:'POST',headers:{'Content-Type':'application/json','x-mishwar-key':serviceKey},body:JSON.stringify({success,source:String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0]}),redirect: "error", signal:AbortSignal.timeout(10000)});
+        const auditResponse=await fetch(hub+'/internal/administration/staff-auth/owner-attempt',{method:'POST',headers:{...stagingGatewayHeaders({env:process.env, hub}),'Content-Type':'application/json','x-mishwar-key':serviceKey},body:JSON.stringify({success,source:String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0]}),redirect: "error", signal:AbortSignal.timeout(10000)});
         if(!auditResponse.ok)return json(res,auditResponse.status===429?429:503,{error:'تعذر اعتماد محاولة الدخول؛ أعد المحاولة لاحقًا.'});
       }catch{return json(res,503,{error:'تعذر التحقق الأمني؛ أعد المحاولة لاحقًا.'});}
     }

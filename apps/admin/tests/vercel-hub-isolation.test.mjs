@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {configuredHub, configuredServiceKey} from "../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey, stagingGatewayHeaders} from "../../vercel-hub-policy.mjs";
 import rider from "../../rider/api/[...path].js";
 import admin from "../api/admin/[...path].js";
 import owner from "../api/admin-auth/[action].js";
@@ -58,7 +58,7 @@ test("Vercel staging does not fall back to legacy production credentials", () =>
 
 test("rider service status reaches only staging with its dedicated key and no legacy access token", async t => {
   const values = {VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",HUB_URL:prod,
-    MISHWAR_STAGING_RIDER_KEY:acceptedKey,HUB_SERVICE_KEY:"legacy-key",HUB_ACCESS_TOKEN:"legacy-token"};
+    MISHWAR_STAGING_RIDER_KEY:acceptedKey, MISHWAR_STAGING_GATEWAY_KEY:"d".repeat(64),HUB_SERVICE_KEY:"legacy-key",HUB_ACCESS_TOKEN:"legacy-token"};
   const saved = Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
   Object.assign(process.env,values);
   t.after(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
@@ -70,6 +70,7 @@ test("rider service status reaches only staging with its dedicated key and no le
   const [url, init] = fetch.mock.calls[0].arguments;
   assert.equal(url,stage+"/internal/services");
   assert.equal(new Headers(init.headers).get("x-mishwar-key"),acceptedKey);
+  assert.equal(new Headers(init.headers).get("x-mishwar-stage-gateway"),"d".repeat(64));
   assert.equal(new Headers(init.headers).has("oai-sites-authorization"),false);
   assert.equal(init.redirect,"error");
 });
@@ -102,4 +103,15 @@ test("staging owner login stays unavailable without distinct staging credentials
   process.env.MISHWAR_STAGING_OWNER_SESSION_SECRET=stageSecret;
   await check(200);
   assert.equal(network.mock.callCount(),0);
+});
+
+
+test("gateway sends only its configured key to the exact staging Worker",()=>{
+  const k="d".repeat(64);
+  const env={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",MISHWAR_STAGING_GATEWAY_KEY:k};
+  assert.deepEqual(stagingGatewayHeaders({env,hub:stage}),{"X-Mishwar-Stage-Gateway":k});
+  for(const hub of [prod,stage+".example.test",""])
+    assert.deepEqual(stagingGatewayHeaders({env,hub}),{});
+  assert.deepEqual(stagingGatewayHeaders({env:{...env,VERCEL_ENV:"preview"},hub:stage}),{});
+  assert.throws(()=>stagingGatewayHeaders({env:{...env,MISHWAR_STAGING_GATEWAY_KEY:"bad"},hub:stage}),/Invalid staging gateway/);
 });
