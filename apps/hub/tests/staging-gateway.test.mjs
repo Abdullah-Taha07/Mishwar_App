@@ -61,3 +61,15 @@ test('provider rejection or redirect returns a generic non-cacheable failure',as
     assert.doesNotMatch(await response.text(),new RegExp(key));
   }
 });
+
+test('Vercel rewritten URL carries the matched endpoint and preserves ordinary query fields', async()=>{
+  const forwarded=[];
+  const fetcher=async url=>{forwarded.push(url);return Response.json({ok:true})};
+  const response=await proxyCaptain(req('/api/staging-gateway?__mishwar_route=driver%2Fstate&lang=ar&x=1&x=2'),{env,fetcher});
+  assert.equal(response.status,200);
+  assert.deepEqual(forwarded,['https://mishwar-api-staging.abduuallah3.workers.dev/api/driver/state?lang=ar&x=1&x=2']);
+  for(const path of ['/api/staging-gateway?__mishwar_route=..%2Finternal','/api/staging-gateway?__mishwar_route=health&__mishwar_route=driver','/api/health?__mishwar_route=driver','/api/staging-gateway?__mishwar_route=staging-gateway']){
+    assert.equal((await proxyCaptain(req(path),{env,fetcher})).status,503);
+  }
+  assert.equal(forwarded.length,1);
+});
