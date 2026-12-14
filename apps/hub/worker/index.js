@@ -307,6 +307,15 @@ export default {
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
         const isolatedStage=isIsolatedStage(env,request);
+        if (isolatedStage && env.MISHWAR_STAGING_REQUIRE_GATEWAY === "1") {
+            const expected = env.MISHWAR_STAGING_GATEWAY_KEY;
+            const supplied = request.headers.get("X-Mishwar-Stage-Gateway");
+            if (!/^[a-f0-9]{64}$/.test(expected ?? "") || !/^[a-f0-9]{64}$/.test(supplied ?? ""))
+                return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
+            let difference=0;
+            for(let i=0;i<64;i++) difference|=expected.charCodeAt(i)^supplied.charCodeAt(i);
+            if(difference!==0)return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
+        }
         if(isolatedStage)env=isolatedStageBindings(env);
         if(publicApi&&request.method==='OPTIONS')return apiPreflight(request,env);
         if(publicApi&&request.headers.has('origin')&&!allowedApiOrigin(request,env))return new Response(JSON.stringify({error:'غير مسموح'}),{status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store',Vary:'Origin'}});

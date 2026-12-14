@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {backup,DatabaseSync} from "node:sqlite";
 import {mkdtemp,rm} from "node:fs/promises";
+import {Readable} from "node:stream";
+import {proxyCaptain} from "../../hub/api/staging-gateway.js";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {makeEnv} from "../../hub/tests/fixtures.mjs";
@@ -39,8 +41,10 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   let originalOpen=true;
   t.after(()=>{if(originalOpen)db.db.close();});
   const workerEnv={...db,MISHWAR_STAGING:"1",MISHWAR_STAGING_OSRM_BASE_URL:routeFixture,ALLOW_PUBLIC_ROUTE_QUOTES:"false",
+    MISHWAR_STAGING_REQUIRE_GATEWAY:"1",MISHWAR_STAGING_GATEWAY_KEY:"9".repeat(64),
     MISHWAR_STAGING_RIDER_KEY:"r".repeat(48),MISHWAR_STAGING_ADMIN_KEY:"a".repeat(48)};
   const values={VERCEL:"1",VERCEL_ENV:"production",MISHWAR_STAGING:"1",
+    MISHWAR_STAGING_GATEWAY_KEY:workerEnv.MISHWAR_STAGING_GATEWAY_KEY,
     MISHWAR_STAGING_RIDER_KEY:workerEnv.MISHWAR_STAGING_RIDER_KEY,
     MISHWAR_STAGING_ADMIN_KEY:workerEnv.MISHWAR_STAGING_ADMIN_KEY,MISHWAR_STAGING_OWNER_PASSWORD:ownerPassword,
     MISHWAR_STAGING_OWNER_SESSION_SECRET:"local-ephemeral-signing-material-for-stage-fixture"};
@@ -54,7 +58,10 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const endpoint=new URL(url);
     outbound.push(endpoint.origin);
-    if(endpoint.origin===workerOrigin)return worker.fetch(new Request(url,options),workerEnv,{});
+    if(endpoint.origin===workerOrigin){
+      assert.equal(new Headers(options.headers).get("X-Mishwar-Stage-Gateway"),workerEnv.MISHWAR_STAGING_GATEWAY_KEY);
+      return worker.fetch(new Request(url,options),workerEnv,{});
+    }
     assert.equal(endpoint.origin,routeFixture);
     assert.match(endpoint.pathname,/^\/route\/v1\/driving\/(?:46\.6,24\.7|46\.61,24\.71);(?:46\.6,24\.7|46\.61,24\.71)$/);
     return Response.json({code:"Ok",routes:[{distance:2200,duration:480,
@@ -69,6 +76,7 @@ test("staging gateways show one trip through signed-in rider, captain and admini
   const estimate=()=>nodeCall(riderGateway,riderOrigin,"/api/estimate",{
     body:{action:"estimate",pickup,destination,category:"economy"}});
   delete workerEnv.MISHWAR_STAGING_OSRM_BASE_URL;
+  assert.equal((await worker.fetch(new Request(workerOrigin+"/version.json"),workerEnv,{})).status,403);
   const blocked=await estimate();
   assert.equal(pass(blocked,503,"unconfigured staging estimate").code,"STAGING_ROUTE_NOT_CONFIGURED");
   const signedInBlocked=await rider({action:"live_quote",pickup,destination,category:"economy"});
@@ -94,13 +102,16 @@ test("staging gateways show one trip through signed-in rider, captain and admini
 
   let captainCookie="";
   const captain=async(path,body)=>{
-    const reply=await worker.fetch(new Request(workerOrigin+path,{method:"POST",headers:{Origin:captainOrigin,
-      "Content-Type":"application/json",...(captainCookie?{Cookie:captainCookie}:{})},body:JSON.stringify(body)}),workerEnv,{});
+    const request=Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{
+      method:"POST",url:path,headers:{host:new URL(captainOrigin).host,origin:captainOrigin,
+        "content-type":"application/json",...(captainCookie?{cookie:captainCookie}:{})}});
+    const reply=await proxyCaptain(request);
     const cookie=reply.headers.get("set-cookie");
     if(cookie)captainCookie=cookie.split(";")[0];
     return {status:reply.status,body:await reply.json()};
   };
   pass(await captain("/api/auth/register",captainAccount),201,"captain normal registration");
+  assert.match(captainCookie,/^__Host-mishwar_captain=[a-f0-9]{64}$/);
   // Authorized local fixture only: model proof of ownership and approval
   // without invoking any public verification or using customer documents.
   const captainActor=db.db.prepare("SELECT actor FROM public_accounts WHERE role='captain' AND email=?").get(captainAccount.email).actor;

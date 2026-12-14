@@ -50,3 +50,13 @@ export function configuredOwnerCredentials({env}) {
   if (password === env.ADMIN_LOGIN_PASSWORD || secret === env.ADMIN_SESSION_SECRET || secret === password) return null;
   return {password, secret};
 }
+
+// This credential is sent only by server paths targeting the exact staging Worker.
+export function stagingGatewayHeaders({env, hub}) {
+  if (env.VERCEL !== "1" || env.VERCEL_ENV !== "production" ||
+      env.MISHWAR_STAGING !== "1" || hub !== stagingHub) return {};
+  const key = env.MISHWAR_STAGING_GATEWAY_KEY;
+  if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
+    throw new Error("Invalid staging gateway configuration");
+  return {"X-Mishwar-Stage-Gateway": key};
+}

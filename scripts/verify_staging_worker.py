@@ -18,7 +18,7 @@ def verify(prod, stage):
             or stage["compatibility_date"] != prod["compatibility_date"]
             or stage["workers_dev"] is not True):
         raise ValueError("staging entry point differs")
-    if stage["vars"] != {"MISHWAR_STAGING": "1"}:
+    if stage["vars"] != {"MISHWAR_STAGING": "1", "MISHWAR_STAGING_REQUIRE_GATEWAY": "1"}:
         raise ValueError("unexpected staging environment variables")
     expected = {
         "d1_databases": ("DB", "database_name", "mishwar-db-staging", {"binding", "database_name", "database_id", "migrations_dir"}),

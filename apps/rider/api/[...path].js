@@ -1,4 +1,4 @@
-import {configuredHub, configuredServiceKey} from "../../vercel-hub-policy.mjs";
+import {configuredHub, configuredServiceKey, stagingGatewayHeaders} from "../../vercel-hub-policy.mjs";
 import riderWorker, {canonicalClientIp} from "../worker/index.js";
 
 function sourceIp(req){
@@ -42,6 +42,7 @@ export default async function handler(req, res) {
       HUB_ACCESS_TOKEN: process.env.VERCEL === "1" && process.env.MISHWAR_STAGING === "1"
         ? undefined : process.env.HUB_ACCESS_TOKEN,
       HUB_SERVICE_KEY: serviceKey,
+      STAGING_WORKER_ACCESS_HEADERS: stagingGatewayHeaders({env:process.env, hub}),
     };
     const response = await riderWorker.fetch(request, env, {trustedClientIp:sourceIp(req)});
     res.statusCode = response.status;
