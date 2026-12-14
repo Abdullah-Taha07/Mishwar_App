@@ -316,6 +316,19 @@ export default {
             for(let i=0;i<64;i++) difference|=expected.charCodeAt(i)^supplied.charCodeAt(i);
             if(difference!==0)return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
         }
+        // Read only the bundled fingerprint through the private staging gateway.
+        // No database, provider, diagnostic details, or credential reach this response.
+        if(path==='/api/staging-release'){
+            if(!isolatedStage || env.MISHWAR_STAGING_REQUIRE_GATEWAY!=='1')return json({error:'Not found'},404);
+            if(request.method!=='GET')return json({error:'Method not allowed'},405);
+            const asset=typeof ASSETS==='undefined' ? undefined : ASSETS['/version.json'];
+            try{
+                const version=JSON.parse(atob(asset.data)).version;
+                if(typeof version==='string' && /^v-[a-f0-9]{12}$/.test(version))
+                    return json({version},200);
+            }catch{}
+            return json({error:'Build fingerprint unavailable'},503);
+        }
         if(isolatedStage)env=isolatedStageBindings(env);
         if(publicApi&&request.method==='OPTIONS')return apiPreflight(request,env);
         if(publicApi&&request.headers.has('origin')&&!allowedApiOrigin(request,env))return new Response(JSON.stringify({error:'غير مسموح'}),{status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store',Vary:'Origin'}});
