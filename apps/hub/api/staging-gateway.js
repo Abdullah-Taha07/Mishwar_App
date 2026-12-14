@@ -11,8 +11,21 @@ const allowedHeaders = ['accept','content-type','origin','authorization','access
 const failure = () => Response.json({code:'CAPTAIN_BACKEND_UNAVAILABLE',error:'خادم الكابتن غير متصل بهذه النسخة.'}, {status:503,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 
 export async function proxyCaptain(req,{env=process.env,fetcher=fetch}={}) {
-  const {method,url,headers:incoming={}} = req;
+  const {method,url:requestUrl,headers:incoming={}} = req;
   if (env.VERCEL !== '1' || env.MISHWAR_STAGING !== '1' || incoming.host !== stagingHost || !methods.has(method)) return failure();
+  // Vercel can pass the rewritten function URL rather than the initiating path.
+  // Carry the matched route explicitly and do not forward rewrite metadata upstream.
+  if (typeof requestUrl !== 'string' || /[\u0000-\u0020\u007f\\#]/.test(requestUrl)) return failure();
+  const at = requestUrl.indexOf('?');
+  const incomingPath = at < 0 ? requestUrl : requestUrl.slice(0, at);
+  const query = new URLSearchParams(at < 0 ? '' : requestUrl.slice(at + 1));
+  const captured = query.getAll('__mishwar_route');
+  if (captured.length > 1 || (incomingPath === '/api/staging-gateway' && captured.length !== 1)) return failure();
+  const pathFromRewrite = captured.length === 1 ? '/api/' + captured[0] : '';
+  if (pathFromRewrite && incomingPath !== '/api/staging-gateway' && incomingPath !== pathFromRewrite) return failure();
+  query.delete('__mishwar_route');
+  const cleanPath = pathFromRewrite || incomingPath;
+  const url = cleanPath + (query.size ? '?' + query.toString() : '');
   // Only origin-form API routes; no normalization, encoded path pieces or internal targets.
   const path = typeof url === 'string' ? url.split('?')[0] : '';
   if (!/^\/api\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\/?$/.test(path) || /^\/api\/(?:staging-gateway|backend-unavailable)\/?$/.test(path) || /[\u0000-\u0020\u007f\\#]/.test(url)) return failure();

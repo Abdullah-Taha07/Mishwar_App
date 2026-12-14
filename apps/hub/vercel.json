@@ -20,7 +20,7 @@
     {
       "source": "/api/:path*",
       "has": [{"type": "host", "value": "^mishwar-captain-staging\\.vercel\\.app$"}],
-      "destination": "/api/staging-gateway"
+      "destination": "/api/staging-gateway?__mishwar_route=:path*"
     },
     {"source": "/api/:path*", "destination": "/api/backend-unavailable"},
     {"source": "/dashboard", "destination": "/dashboard.html"},
