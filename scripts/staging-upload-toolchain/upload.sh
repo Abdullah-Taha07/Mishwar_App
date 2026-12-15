@@ -19,7 +19,7 @@ export WRANGLER_SEND_METRICS=false
 XDG_CONFIG_HOME="$(mktemp -d)"
 export XDG_CONFIG_HOME
 trap 'rm -rf -- "$XDG_CONFIG_HOME"' EXIT
-test "$("$wrangler" --version)" = '4.173.1'
+test "$(env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID "$wrangler" --version)" = '4.173.1'
 cd apps/hub
 args=(versions upload --config wrangler.staging.toml --strict --keep-vars
   --tag a8f0ffe --message 'Mishwar staging candidate a8f0ffe; unactivated')
@@ -33,7 +33,14 @@ fi
    "${GITHUB_REF:-}" = refs/heads/main &&
    "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]] || exit 75
 [[ "${CLOUDFLARE_ACCOUNT_ID:-}" =~ ^[a-f0-9]{32}$ && -n "${CLOUDFLARE_API_TOKEN:-}" ]] || {
-  echo 'Staging uploader authorization missing' >&2
+  echo 'Staging uploader authorization missing or invalid account ID' >&2
   exit 77
 }
+# Reject pasted labels, whitespace, CR/LF and non-ASCII without printing the
+# value. Otherwise Fetch may include the invalid header in its exception.
+export LC_ALL=C
+if [[ ! "$CLOUDFLARE_API_TOKEN" =~ ^[A-Za-z0-9_-]{20,128}$ ]]; then
+  echo 'Invalid staging token format: use the raw token on one line' >&2
+  exit 78
+fi
 "$wrangler" "${args[@]}"
