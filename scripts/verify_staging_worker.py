@@ -1,8 +1,8 @@
 """Verify staging isolation in source without reading secrets or contacting Cloudflare."""
-import re
 import tomllib
 from pathlib import Path
 
+STAGING_D1_ID = "9f88415f-4e4c-4fe8-8f79-f19b51165263"
 HUB = Path(__file__).resolve().parents[1] / "apps" / "hub"
 
 def load(name):
@@ -36,8 +36,8 @@ def verify(prod, stage):
         if any(live[name_key] == name for live in prod[kind]):
             raise ValueError("staging resource overlaps production")
         if kind == "d1_databases":
-            if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", row["database_id"]):
-                raise ValueError("invalid staging database identifier")
+            if row["database_id"] != STAGING_D1_ID:
+                raise ValueError("staging database does not match the approved identifier")
             if row["migrations_dir"] != "drizzle" or any(
                 live["database_id"] == row["database_id"] for live in prod[kind]
             ):
