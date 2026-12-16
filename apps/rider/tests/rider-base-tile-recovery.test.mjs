@@ -8,7 +8,7 @@ const start=source.indexOf('function bindBaseTileRecovery('),end=source.indexOf(
 assert.ok(start>=0&&end>start);
 function setup(){
  let active=true,count=0,redraws=0,invalidations=0;
- const handlers={},timers=new Map(),notice={replaceChildren(...children){this.children=children}};
+ const handlers={},timers=new Map(),notice={append(...children){this.children=children}};
  const ctx=vm.createContext({document:{createElement:()=>({})},mapTileFallback:false,setTimeout(fn){timers.set(++count,fn);return count},clearTimeout:id=>timers.delete(id)});
  vm.runInContext(source.slice(start,end),ctx);
  const fallback=ctx.bindBaseTileRecovery({on:(name,fn)=>handlers[name]=fn,redraw(){redraws++}},

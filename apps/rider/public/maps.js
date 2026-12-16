@@ -151,7 +151,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 function bindBaseTileRecovery(layer,map,notice){
  const message=document.createElement('span'),retry=document.createElement('button');
  retry.type='button';retry.className='map-retry';retry.textContent='أعد تحميل الخريطة';
- notice.replaceChildren(message,retry);
+ notice.append(message,retry);
  let firstTile=false,timer=null;
  const clear=()=>{if(timer!==null)clearTimeout(timer);timer=null};
  const available=()=>map.hasLayer(layer);
@@ -167,7 +167,9 @@ function bindBaseTileRecovery(layer,map,notice){
   message.textContent='جارٍ إعادة تحميل الخريطة…';retry.hidden=true;notice.hidden=false;
   map.invalidateSize();layer.redraw();
  };
- return text=>{if(!firstTile)return;message.textContent=text;retry.hidden=true;notice.hidden=false};
+ return ()=>{message.textContent=firstTile
+  ? 'تعذر تحميل خريطة TomTom. نعرض خريطة OpenStreetMap بدلًا منها.'
+  : 'تعذر تحميل خريطة TomTom. نحاول تحميل خريطة OpenStreetMap.';retry.hidden=true;notice.hidden=false};
 }
 let showMapFallback=()=>{};
 function useCommercialMapTiles(browserKey){
@@ -178,7 +180,7 @@ function useCommercialMapTiles(browserKey){
  const tiles=L.tileLayer('https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key='+encodeURIComponent(browserKey),{maxZoom:19,attribution:'© TomTom'});
  commercialMapTiles=tiles;
  tiles.on('tileload',()=>{if(commercialMapTiles!==tiles)return;if(liveMap.hasLayer(baseMapTiles))liveMap.removeLayer(baseMapTiles);error.hidden=true});
- tiles.on('tileerror',()=>{if(commercialMapTiles!==tiles)return;mapTileFallback=true;commercialMapTiles=null;liveMap.removeLayer(tiles);if(!liveMap.hasLayer(baseMapTiles))baseMapTiles.addTo(liveMap);showMapFallback('تعذر تحميل خريطة TomTom. نعرض خريطة OpenStreetMap بدلًا منها.')});
+ tiles.on('tileerror',()=>{if(commercialMapTiles!==tiles)return;mapTileFallback=true;commercialMapTiles=null;liveMap.removeLayer(tiles);if(!liveMap.hasLayer(baseMapTiles))baseMapTiles.addTo(liveMap);showMapFallback()});
  // Keep the existing map visible until the first commercial tile is delivered.
  tiles.addTo(liveMap);
 }

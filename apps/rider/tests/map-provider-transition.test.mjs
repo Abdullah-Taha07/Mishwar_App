@@ -22,7 +22,7 @@ function harness({searchUI=true}={}){
    classList:{add(){},remove(){},toggle(){}},style:{setProperty(){}},
    set id(value){id=value;nodes.set('#'+value,this)},get id(){return id},
    set innerHTML(value){html=value;const text=value.match(/<footer class="search-source">([^<]*)<\/footer>/)?.[1];if(text!==undefined){this.footer=createNode();this.footer.textContent=text}},get innerHTML(){return html},
-   setAttribute(){},append(value){children.push(value)},remove(){},addEventListener(type,fn){handlers.set(type,fn)},
+   setAttribute(){},append(...values){children.push(...values)},remove(){},addEventListener(type,fn){handlers.set(type,fn)},
    querySelector(selector){return selector==='.search-source'?this.footer:null},querySelectorAll(){return[]},
    closest(){return this},getBoundingClientRect(){return{left:0,right:400,bottom:200,width:400,height:70}},
    focus(){sandbox.document.activeElement=this},select(){},blur(){sandbox.document.activeElement=null},matches(){return false},close(){this.open=false},
@@ -139,7 +139,7 @@ test('RIDER-008 failed TomTom tiles retain the existing map and a visible fallba
  await h.configure({searchConfigured:true,browserKey:'offline-browser-key'});const commercial=h.tiles.at(-1);
  assert.notEqual(commercial,base);assert.equal(h.map.hasLayer(base),true,'OSM remains while commercial tiles are still pending');
  commercial.fire('tileerror');assert.equal(h.map.hasLayer(commercial),false);assert.equal(h.map.hasLayer(base),true);
- const notice=h.node('#map-load-error');assert.equal(notice.hidden,false);assert.match(notice.textContent,/TomTom.*OpenStreetMap/);
+ const notice=h.node('#map-load-error');assert.equal(notice.hidden,false);assert.match(notice.children[0].textContent,/TomTom.*OpenStreetMap/);
  base.fire('tileload');commercial.fire('tileload');assert.equal(notice.hidden,false,'Late load events must not erase the fallback warning');assert.equal(h.map.hasLayer(base),true);
 });
 
@@ -149,7 +149,7 @@ test('RIDER-008 a later commercial tile failure restores OSM and preserves other
  commercial.fire('tileload');assert.equal(h.map.hasLayer(base),false);assert.equal(h.map.hasLayer(commercial),true);assert.equal(h.map.hasLayer(marker),true);
  assert.equal(h.node('#map-load-error').hidden,true);
  commercial.fire('tileerror');assert.equal(h.map.hasLayer(base),true);assert.equal(h.map.hasLayer(marker),true);assert.equal(h.node('#map-load-error').hidden,false);
- base.fire('tileerror');assert.match(h.node('#map-load-error').textContent,/OpenStreetMap/);assert.equal(h.node('#map-load-error').hidden,false);
+ base.fire('tileerror');assert.match(h.node('#map-load-error').children[0].textContent,/OpenStreetMap/);assert.equal(h.node('#map-load-error').hidden,false);
 });
 
 test('RIDER-014 repeated search submission keeps the newest request even when an older response arrives last',async()=>{
