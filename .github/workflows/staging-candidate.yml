@@ -1,0 +1,79 @@
+name: Build and review immutable Mishwar staging candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mishwar-worker-staging-package
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Abdullah-Taha07/Mishwar_App' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tree: ${{ steps.build.outputs.tree }}
+      manifest: ${{ steps.build.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Build only the exact main event commit
+        id: build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          python3 scripts/verify_staging_worker.py
+          npm ci --ignore-scripts --no-audit --no-fund
+          MISHWAR_STAGING=1 npm run build --prefix apps/rider
+          MISHWAR_STAGING=1 npm run build --prefix apps/hub
+          MISHWAR_STAGING=1 npm run build --prefix apps/admin
+          node scripts/staging-build-parity.mjs --write-manifest staging-target-versions.json "$GITHUB_SHA"
+          manifest="$(python3 scripts/staging_artifact.py seal worker-promotion "$GITHUB_SHA" "$tree")"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staging-worker-${{ github.sha }}
+          path: worker-promotion/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staging-target-versions-${{ github.sha }}
+          path: staging-target-versions.json
+          retention-days: 7
+          if-no-files-found: error
+  verify-package:
+    if: github.repository == 'Abdullah-Taha07/Mishwar_App' && github.ref == 'refs/heads/main'
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: staging-worker-${{ github.sha }}
+          path: worker-promotion/
+      - name: Verify exact bytes from this workflow run, without executing them
+        env:
+          BUILD_TREE: ${{ needs.build.outputs.tree }}
+          BUILD_MANIFEST: ${{ needs.build.outputs.manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$BUILD_TREE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq ' .object.sha ' )" = "$GITHUB_SHA"
+          python3 scripts/verify_staging_worker.py
+          cmp apps/hub/wrangler.staging.toml worker-promotion/wrangler.staging.toml
+          python3 scripts/staging_artifact.py verify worker-promotion "$GITHUB_SHA" "$BUILD_TREE" "$BUILD_MANIFEST"
+          echo 'Verified candidate only; no deployment or routing changes.'

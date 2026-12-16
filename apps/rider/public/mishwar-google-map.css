@@ -1,5 +1,5 @@
 /* Google map opt-in leaves Leaflet in place; safe-area and RTL friendly. */
-#map,.driver-map{position:relative}
+.driver-map{position:relative}
 .mishwar-google-map-layer{position:absolute;inset:0;z-index:12;background:#edf4f6}
 .mishwar-google-map-layer[hidden]{display:none!important}
 .mishwar-map-provider-controls{position:absolute;inset-inline-start:12px;top:65px;z-index:35;display:flex;flex-direction:column;gap:5px;align-items:flex-start;pointer-events:none;max-width:50%}
