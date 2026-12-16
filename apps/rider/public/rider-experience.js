@@ -10,12 +10,23 @@ window.showMishwarPermissions=()=>{if($('#modal').open)$('#modal').close();permi
 let locationMessage='حدد نقطة الانطلاق أو استخدم موقعك الحالي';
 const locationMessages={pending:'جارٍ تحديد موقع حديث ودقيق…',live:'الموقع متصل',manual:'انطلاق محدد يدويًا',denied:'إذن الموقع مرفوض. غيّره من إعدادات المتصفح أو اختر الانطلاق يدويًا.',stale:'الموقع قديم. حدّث موقعك أو اختر الانطلاق يدويًا.',stopped:'متابعة الموقع متوقفة',unsupported:'الموقع غير مدعوم هنا. اختر الانطلاق يدويًا.',insecure:'الموقع يحتاج اتصالًا آمنًا. اختر الانطلاق يدويًا.',unavailable:'تعذر تحديد الموقع. أعد المحاولة أو اختر الانطلاق يدويًا.',timeout:'انتهت مهلة تحديد الموقع. أعد المحاولة أو اختر الانطلاق يدويًا.',invalid:'الموقع غير دقيق أو غير صالح. أعد المحاولة أو اختر الانطلاق يدويًا.'};
 function persistManual(value){manualPickup=value;try{if(value)sessionStorage.setItem('mishwar-manual-pickup','yes');else sessionStorage.removeItem('mishwar-manual-pickup')}catch{}}
+// Show the consented device fix independently of the booking pin and address lookup.
+let deviceLocationDot=null;
+function showDeviceFix(point){
+ if(!point||!liveMap||document.hidden||window.mishwarTripActive||!['home','select'].includes(state.stage)){
+  deviceLocationDot?.remove();deviceLocationDot=null;return;
+ }
+ const latLng=[point.lat,point.lng];
+ if(deviceLocationDot){deviceLocationDot.setLatLng(latLng);return;}
+ deviceLocationDot=L.circleMarker(latLng,{radius:7,color:'#fff',weight:2,fillColor:'#1769d1',fillOpacity:1,interactive:false}).addTo(liveMap);
+}
+window.addEventListener('mishwar-trip-updated',()=>{if(window.mishwarTripActive)showDeviceFix(null)});
 const locationTracker=window.MishwarLocation.createTracker({
  geolocation:navigator.geolocation,permissions:navigator.permissions,isSecure:()=>window.isSecureContext!==false,isVisible:()=>!document.hidden,
  canApply:()=>['home','select'].includes(state.stage)&&!window.mishwarTripActive,acceptsPoint:point=>window.MishwarGeoPolicy.inside(point),manual:manualPickup,
  reverse:point=>{const previous=pickupPoint;if(previous?.source==='gps'&&previous.resolved&&Math.hypot((previous.lat-point.lat)*111000,(previous.lng-point.lng)*111000*Math.cos(point.lat*Math.PI/180))<30)return {...point,name:previous.name,area:previous.area,resolved:true};return reverseAddress(point)},
  onPoint:point=>{persistManual(false);pickupPoint={...point,name:point.resolved&&point.name?point.name:'موقعي الحالي'};syncMapPoints();render();if(state.stage==='home')fitLocations()},
- onSearch:point=>{window.mishwarSearchLocation=point},
+ onSearch:point=>{window.mishwarSearchLocation=point;showDeviceFix(point)},
  onStatus:(value,reason)=>{locationMessage=locationMessages[value]||locationMessages.invalid;status.textContent=locationMessage;const el=$('#location-permission-status');if(el)el.textContent=locationMessage;const locate=$('#locate');if(locate){locate.dataset.locationState=value;locate.title=locationMessage;locate.setAttribute('aria-label',locationMessage)}if(['denied','invalid','timeout','unavailable','unsupported','insecure'].includes(value))toast(locationMessage);if(['stale','denied','stopped'].includes(value)&&pickupPoint?.source==='gps'){window.resetMishwarQuote?.()}const pending=pendingLocationChoice;if(pending?.dialog.isConnected&&pending.dialog.open){if(value==='live'){pendingLocationChoice=null;pending.next()}else if(['denied','invalid','timeout','unavailable','unsupported','insecure','stopped'].includes(value)){pending.feedback.textContent=locationMessage;pending.button.disabled=false}}}
 });
 window.isMishwarGpsPickupCurrent=point=>{const current=locationTracker.current();return !!current&&current.observedAt===point?.observedAt&&current.lat===point?.lat&&current.lng===point?.lng};

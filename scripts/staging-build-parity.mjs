@@ -1,4 +1,4 @@
-import {readFile} from "node:fs/promises";
+import {readFile,writeFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 
 const targets = [
@@ -26,6 +26,15 @@ function expectedSnapshot(manifest) {
     throw Error("Expected manifest requires valid fingerprints for all four staging roles");
   }
   return {revision:manifest.revision,versions:{...versions}};
+}
+
+export async function createStagingBuildManifest({revision, readBuild=localVersion} = {}) {
+  if(typeof revision!=="string" || !/^[a-f0-9]{40}$/.test(revision))
+    throw Error("Expected manifest requires a full Git revision");
+  const apps=[...new Set(targets.map(([,app])=>app))];
+  const versionsByApp=Object.fromEntries(await Promise.all(apps.map(async app=>[app,await readBuild(app)])));
+  const versions=Object.fromEntries(targets.map(([role,app])=>[role,versionsByApp[app]]));
+  return expectedSnapshot({revision,versions});
 }
 
 export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion, manifest} = {}) {
@@ -61,12 +70,17 @@ export async function stagingBuildParity({fetcher=fetch, readBuild=localVersion,
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try {
     const args=process.argv.slice(2);
-    if(args.length && (args.length!==2 || args[0]!=="--manifest" || !args[1])) {
-      throw Error("Usage: node scripts/staging-build-parity.mjs [--manifest <file.json>]");
+    if(args[0]==="--write-manifest" && args.length===3 && args[1] && args[2]){
+      const result=await createStagingBuildManifest({revision:args[2]});
+      await writeFile(args[1],JSON.stringify(result,null,2)+"\n",{flag:"wx"});
+    }else{
+      if(args.length && (args.length!==2 || args[0]!=="--manifest" || !args[1])) {
+        throw Error("Usage: node scripts/staging-build-parity.mjs [--manifest <file.json> | --write-manifest <file.json> <git-sha>]");
+      }
+      const manifest=args.length ? JSON.parse(await readFile(args[1],"utf8")) : undefined;
+      const report=await stagingBuildParity({manifest});
+      console.log(JSON.stringify(report));
+      if(report.matched!==report.total) process.exitCode=1;
     }
-    const manifest=args.length ? JSON.parse(await readFile(args[1],"utf8")) : undefined;
-    const report=await stagingBuildParity({manifest});
-    console.log(JSON.stringify(report));
-    if(report.matched!==report.total) process.exitCode=1;
   }catch(error){console.error(error.message);process.exitCode=1;}
 }

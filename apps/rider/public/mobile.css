@@ -111,3 +111,6 @@ h1,h2,h3,strong,b{font-weight:600}
  #panel[data-stage=select] .vehicle .car-art{height:30px}
 }
 @media(max-width:700px) and (max-height:520px){.map-wrap{height:90px}.topbar{height:44px}.eyebrow{display:none}.map-status{display:none}#panel[data-stage=home] .saved{display:none}}
+
+.map-wrap:has(.mishwar-google-map-layer:not([hidden])) #map-load-error{display:none}
+#map-load-error .map-retry:not([hidden]){display:block;margin-block-start:4px;min-height:44px;color:#083344;background:#fff;border:1px solid currentColor;border-radius:8px;padding:4px 10px}
