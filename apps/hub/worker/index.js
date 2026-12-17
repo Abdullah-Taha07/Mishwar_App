@@ -1,6 +1,6 @@
 import {privateOriginGuard} from './private-origin.js';
 import {captainUploadPath,handleCaptainUpload} from './captain-upload-route.js';
-import {isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
+import {isCanonicalStagingWorker, isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
 import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
 import {acquireMaintenanceScope,maintenanceReply,maintenanceSnapshot} from './maintenance.js';
 import {staffAuth,authenticateStaff,guardStaff,securityAdmin,audit as staffAudit,reply as staffReply} from './staff-security.js';
@@ -312,6 +312,10 @@ export default {
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
         const isolatedStage=isIsolatedStage(env,request);
+        const canonicalStage = isCanonicalStagingWorker(request);
+        if (canonicalStage && (env.MISHWAR_STAGING !== "1" || env.MISHWAR_STAGING_REQUIRE_GATEWAY !== "1")) {
+            return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
+        }
         if (isolatedStage && env.MISHWAR_STAGING_REQUIRE_GATEWAY === "1") {
             const expected = env.MISHWAR_STAGING_GATEWAY_KEY;
             const supplied = request.headers.get("X-Mishwar-Stage-Gateway");
