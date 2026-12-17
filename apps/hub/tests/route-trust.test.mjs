@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeEnv} from './fixtures.mjs';
-import {drivingRoute} from '../worker/routing.js';
+import {drivingRoute,routeEstimate} from '../worker/routing.js';
 import {commercialRoad} from '../worker/commercial-maps.js';
 import {handleLiveRider} from '../worker/commerce.js';
 const a={name:'Local pickup',lat:24.7,lng:46.6},z={name:'Local destination',lat:24.71,lng:46.61};
@@ -44,4 +44,27 @@ test('unconfigured staging routing rejects before fetching or caching any locati
  globalThis.fetch=async()=>{calls++;throw Error('must not run')};
  await assert.rejects(drivingRoute({MISHWAR_STAGING:'1'},a,z),/مصدر مسارات معتمد/);
  assert.equal(calls,0);
+});
+
+test('estimate shows no price from an expired route during an outage and recovers with a fresh route',async t=>{
+ const env=makeEnv();t.after(()=>env.db.close());
+ const estimate=()=>routeEstimate(new Request('https://local.test/internal/route-estimate',{method:'POST',
+   headers:{'x-mishwar-key':env.RIDER_SERVICE_KEY},body:JSON.stringify({pickup:a,destination:z})}),env);
+ env.db.prepare('INSERT INTO road_route_cache VALUES(?,?,?)').run(key,
+   JSON.stringify({distanceMeters:2200,durationSeconds:480,provider:'OSRM',demoProvider:true}),
+   new Date(Date.now()-60000).toISOString());
+ globalThis.fetch=async()=>new Response(null,{status:503});
+ const unavailable=await estimate();
+ assert.equal(unavailable.status,503);
+ const notice=await unavailable.json();
+ assert.equal(notice.code,'ROUTE_ESTIMATE_STALE');
+ assert.equal(Object.hasOwn(notice,'fare'),false);
+ assert.equal(Object.hasOwn(notice,'offers'),false);
+ assert.equal(env.db.prepare('SELECT count(*) AS n FROM ride_quotes').get().n,0);
+ globalThis.fetch=async()=>Response.json({code:'Ok',routes:[{distance:11000,duration:1200}]});
+ const recovered=await estimate();
+ assert.equal(recovered.status,200);
+ const fresh=await recovered.json();
+ assert.equal(fresh.distanceMeters,11000);
+ assert.equal(fresh.fare,1490);
 });
