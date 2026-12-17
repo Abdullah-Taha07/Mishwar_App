@@ -1,3 +1,5 @@
+import {privateOriginGuard} from './private-origin.js';
+import {captainUploadPath,handleCaptainUpload} from './captain-upload-route.js';
 import {isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
 import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
 import {acquireMaintenanceScope,maintenanceReply,maintenanceSnapshot} from './maintenance.js';
@@ -194,6 +196,7 @@ const worker = {
             }
             if(url.pathname.startsWith('/internal/places/'))return commercialPlaces(request,env);
             if(url.pathname==='/api/map-config')return json({provider:env.TOMTOM_MAPS_BROWSER_KEY?'TomTom':'OpenStreetMap',browserKey:env.TOMTOM_MAPS_BROWSER_KEY||null,googleMapsBrowserKey:env.GOOGLE_MAPS_BROWSER_KEY||null});
+            if(url.pathname===captainUploadPath||url.pathname.startsWith(captainUploadPath+'/'))return handleCaptainUpload(request,env);
             if(url.pathname==='/api/documents/renew')return renewDocument(request,env);
             if(url.pathname==='/internal/route-estimate')return await routeEstimate(request,env);
             if(url.pathname==='/internal/rider-auth')return await handleRiderAuth(request,env);
@@ -304,6 +307,8 @@ const worker = {
 
 export default {
     async fetch(request,env,ctx){
+        const originDenied=await privateOriginGuard(request,env);
+        if(originDenied)return originDenied;
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
         const isolatedStage=isIsolatedStage(env,request);

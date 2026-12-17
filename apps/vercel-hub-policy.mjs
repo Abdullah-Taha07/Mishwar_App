@@ -3,6 +3,7 @@
 const productionHub = "https://mishwar-api.abduuallah3.workers.dev";
 const stagingHub = "https://mishwar-api-staging.abduuallah3.workers.dev";
 const productionHosts = {
+  captain: "mishwar-captain.vercel.app",
   rider: "mishwar-rider.vercel.app",
   admin: "mishwar-admin-gamma.vercel.app"
 };
@@ -59,4 +60,35 @@ export function stagingGatewayHeaders({env, hub}) {
   if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
     throw new Error("Invalid staging gateway configuration");
   return {"X-Mishwar-Stage-Gateway": key};
+}
+
+// Vercel project server credentials. Provision distinct Cloudflare service
+// tokens in the respective projects, scoped to the production Worker.
+// An unset mode preserves the current deployment; required mode never falls
+// back to a request without credentials.
+export function workerGatewayHeaders({role, host, env, hub}) {
+  if (env.VERCEL === "1" && env.MISHWAR_STAGING === "1") {
+    return stagingGatewayHeaders({env, hub});
+  }
+  const mode = env.MISHWAR_WORKER_ACCESS;
+  if(mode==="service-token"){
+    if(env.VERCEL!=="1" || hub!==productionHub ||
+       configuredHub({role,host,env})!==productionHub ||
+       typeof env.MISHWAR_ORIGIN_TOKEN!=="string" ||
+       !/^[a-f0-9]{64}$/.test(env.MISHWAR_ORIGIN_TOKEN))throw new Error("Worker origin token misconfigured");
+    return {"X-Mishwar-Origin-Token":env.MISHWAR_ORIGIN_TOKEN};
+  }
+  if (mode === undefined) return {};
+  if (mode !== "required" || env.VERCEL !== "1" ||
+      hub !== productionHub || configuredHub({role, host, env}) !== productionHub) {
+    throw new Error("Worker Access misconfigured");
+  }
+  const id = env.MISHWAR_WORKER_ACCESS_CLIENT_ID;
+  const secret = env.MISHWAR_WORKER_ACCESS_CLIENT_SECRET;
+  // Reject ambiguous values (whitespace, pasted line breaks or lists).
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{16,128}\.access$/.test(id) ||
+      typeof secret !== "string" || !/^[a-zA-Z0-9_-]{24,256}$/.test(secret)) {
+    throw new Error("Worker Access misconfigured");
+  }
+  return {"CF-Access-Client-Id":id, "CF-Access-Client-Secret":secret};
 }

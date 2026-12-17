@@ -1,4 +1,4 @@
-import {stagingGatewayHeaders, configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
+import {workerGatewayHeaders, configuredHub, configuredServiceKey, configuredOwnerCredentials} from "../../../vercel-hub-policy.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "__Host-mishwar_admin";
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
     }
     const target = `${hub}/internal/administration/${suffix}${incoming.search}`;
     const headers = new Headers({
-      ...stagingGatewayHeaders({env:process.env, hub}),
+      ...workerGatewayHeaders({role:"admin", host:req.headers.host, env:process.env, hub}),
       "x-mishwar-key": serviceKey,
       "Content-Type": req.headers["content-type"] || "application/json",
     });
