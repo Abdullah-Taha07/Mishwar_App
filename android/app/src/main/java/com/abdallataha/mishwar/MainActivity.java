@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> fileCallback;
   private GeolocationPermissions.Callback locationCallback;
   private String locationOrigin;
+  private boolean hostedSignInDialogVisible;
 
   private int dp(float value) {
     return (int) (value * getResources().getDisplayMetrics().density + .5f);
@@ -103,6 +104,10 @@ public class MainActivity extends Activity {
         if (!request.isForMainFrame()) return false;
         Uri target = request.getUrl();
         if (trusted(target)) return false;
+        if (LaunchPolicy.isHostedSignIn(target.toString())) {
+          offerHostedSignIn();
+          return true;
+        }
         if ("mishwar-app".equals(target.getScheme()) && "share".equals(target.getHost())) {
           shareApk();
           return true;
@@ -172,6 +177,26 @@ public class MainActivity extends Activity {
       if ("share".equals(incoming.getHost())) shareApk();
       if ("share-link".equals(incoming.getHost())) shareLink();
     }
+  }
+
+  private void offerHostedSignIn() {
+    if (hostedSignInDialogVisible || isFinishing() || isDestroyed()) return;
+    hostedSignInDialogVisible = true;
+    AlertDialog dialog = new AlertDialog.Builder(this)
+      .setTitle("الدخول إلى نسخة مشوار الخاصة")
+      .setMessage("هذه النسخة محمية. سجّل دخولك وواصل استخدام مشوار في المتصفح. جلسة المتصفح لا تنتقل إلى التطبيق.")
+      .setPositiveButton("تابع في المتصفح", (ignored, which) -> {
+        Uri home = Uri.parse(getString(R.string.launch_url));
+        if (!trusted(home)) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, home)); }
+        catch (RuntimeException error) {
+          Toast.makeText(this, "تعذر فتح مشوار في المتصفح", Toast.LENGTH_SHORT).show();
+        }
+      })
+      .setNegativeButton("إلغاء", null)
+      .create();
+    dialog.setOnDismissListener(ignored -> hostedSignInDialogVisible = false);
+    dialog.show();
   }
 
   private void openShareMenu() {

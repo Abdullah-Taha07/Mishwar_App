@@ -3,6 +3,7 @@ import {Readable} from 'node:stream';
 import test from 'node:test';
 import {makeEnv} from './fixtures.mjs';
 import worker from '../worker/index.js';
+import {transitionMaintenance} from '../worker/maintenance.js';
 import {proxyCaptainProduction as proxy} from '../api/production-gateway.js';
 
 const host='mishwar-captain.vercel.app';
@@ -148,4 +149,89 @@ test('protected captain bridge authenticates, polls, checks realtime readiness a
   assert.equal(logout.status,200);
   assert.match(logout.headers.getSetCookie()[0],/Max-Age=0/);
   assert.equal((await action('watch',session)).status,401);
+});
+
+test('protected readiness probes preserve availability without forwarding session data or diagnostics',async()=>{
+  for(const [path,requestUrl] of [
+    ['/api/health','/api/production-gateway?__mishwar_route=health'],
+    ['/api/maintenance','/api/maintenance'],
+  ]){
+    const req={method:'GET',url:requestUrl,headers:{host,cookie,origin,'x-mishwar-origin-token':'not trusted'}};
+    const response=await proxy(req,{env,fetcher:async(url,init)=>{
+      assert.equal(url,upstream+path);
+      assert.equal(init.headers.get('accept'),'application/json');
+      assert.equal(init.headers.get('cookie'),null);
+      assert.equal(init.headers.get('origin'),null);
+      assert.equal(init.headers.get('cf-access-client-secret'),env.MISHWAR_WORKER_ACCESS_CLIENT_SECRET);
+      return Response.json({ready:true,adminConfigured:true,mode:'open'},{headers:{'set-cookie':cookie+'; Path=/; Secure; HttpOnly','x-diagnostics':'internal'}});
+    }});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{ready:true});
+    assert.deepEqual(response.headers.getSetCookie(),[]);
+    assert.equal(response.headers.get('x-diagnostics'),null);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+  }
+});
+
+test('readiness rejects noncanonical scope before fetch',async()=>{
+  for(const [method,url,headers,config] of [
+    ['POST','/api/health',{host,origin,'content-type':'application/json'},env],
+    ['HEAD','/api/maintenance',{host},env],
+    ['GET','/api/health?verbose=1',{host},env],
+    ['GET','/api/production-gateway?__mishwar_route=health&__mishwar_route=maintenance',{host},env],
+    ['GET','/api/health',{host:'mishwar-captain-staging.vercel.app'},env],
+    ['GET','/api/health',{host},{...env,MISHWAR_WORKER_ACCESS_CLIENT_SECRET:undefined}],
+  ]){
+    assert.equal((await proxy({method,url,headers},{env:config,fetcher:()=>assert.fail('unexpected upstream request')})).status,503);
+  }
+});
+
+test('readiness never treats access denial, maintenance, or invalid or oversized responses as ready',async()=>{
+  const req={method:'GET',url:'/api/health',headers:{host}};
+  for(const upstreamResponse of [
+    Response.json({ready:true},{status:403}),
+    Response.json({ready:false,mode:'maintenance'},{status:503}),
+    Response.json({ready:false}),
+    Response.json({ready:'true'}),
+    Response.json({ready:true,pad:'x'.repeat(1024)}),
+    new Response('invalid',{headers:{'content-type':'application/json'}}),
+    new Response('login',{headers:{'content-type':'text/html'}}),
+  ]){
+    const response=await proxy(req,{env,fetcher:async()=>upstreamResponse});
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{ready:false});
+  }
+});
+
+test('both readiness probes reach the actual protected Worker without writes',async t=>{
+  const fixture=Object.assign(makeEnv(),{
+    MISHWAR_ORIGIN_MODE:'service-token',
+    MISHWAR_ORIGIN_CAPTAIN_TOKEN:'1'.repeat(64),
+    MISHWAR_ORIGIN_RIDER_TOKEN:'2'.repeat(64),
+    MISHWAR_ORIGIN_ADMIN_TOKEN:'3'.repeat(64),
+  });
+  t.after(()=>fixture.db.close());
+  const service={...env,MISHWAR_WORKER_ACCESS:'service-token',MISHWAR_ORIGIN_TOKEN:fixture.MISHWAR_ORIGIN_CAPTAIN_TOKEN};
+  const fetcher=(url,init)=>worker.fetch(new Request(url,init),fixture,{waitUntil(){assert.fail('readiness must not schedule background work');}});
+  const changes=()=>fixture.db.prepare('SELECT total_changes() AS n').get().n;
+  const read=(url,config)=>proxy({method:'GET',url,headers:{host,cookie}},{env:config,fetcher});
+  const start=changes();
+  for(const path of ['/api/health','/api/maintenance']){
+    assert.equal((await worker.fetch(new Request(upstream+path),fixture)).status,403);
+    const response=await read(path,service);
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{ready:true});
+  }
+  assert.equal(changes(),start);
+  for(const targetMode of ['draining','frozen']){
+    const {mode,epoch}=fixture.db.prepare('SELECT mode,epoch FROM maintenance_state').get();
+    await transitionMaintenance(fixture.DB,{expectedMode:mode,expectedEpoch:epoch,targetMode});
+  }
+  const frozen=changes();
+  for(const path of ['/api/health','/api/maintenance']){
+    const response=await read(path,service);
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{ready:false});
+  }
+  assert.equal(changes(),frozen);
 });

@@ -8,6 +8,7 @@ const productionHost = 'mishwar-captain.vercel.app';
 const worker = 'https://mishwar-api.abduuallah3.workers.dev';
 // Only the bounded private protocol is supported; legacy multipart is not proxied.
 const readable = new Set(['/api/auth/session','/api/map-config','/api/service-status','/api/application','/api/driver','/api/background','/api/captain-presence','/api/documents/renew']);
+const readinessPaths = new Set(['/api/health','/api/maintenance']);
 const writable = new Set(['/api/login','/api/driver','/api/background','/api/captain-presence']);
 const authAction = /^\/api\/auth\/[a-z-]+$/;
 const sessionCookie = /^__Host-mishwar_captain=[a-f0-9]{64}$/;
@@ -20,6 +21,32 @@ const renewCommit=/^\/api\/captain-upload-intent\/[a-f0-9-]{36}\/renewal$/;
 const uploadPart=/^\/api\/captain-upload-intent\/[a-f0-9-]{36}\/[a-zA-Z]+\/[0-2]$/;
 const jsonType=/^application\/json(?:;|$)/i;
 const uploadFailure=(status,code)=>Response.json({code},{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+
+async function readinessResponse(upstream) {
+  // Do not give the client raw Worker diagnostics, cookies or infrastructure headers.
+  const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+  let ready=false;
+  if(upstream.status===200 && /^application\/json(?:;|$)/i.test(upstream.headers.get('content-type')||'') && upstream.body){
+    const reader=upstream.body.getReader();
+    let length=0;
+    const parts=[];
+    try{
+      for(;;){
+        const {value,done}=await reader.read();
+        if(done)break;
+        length+=value.byteLength;
+        if(length>1024)break;
+        parts.push(Buffer.from(value));
+      }
+      if(length<=1024)ready=JSON.parse(Buffer.concat(parts).toString('utf8'))?.ready===true;
+    }catch{}finally{
+      await reader.cancel().catch(()=>{});
+    }
+  }else if(upstream.body){
+    await upstream.body.cancel().catch(()=>{});
+  }
+  return Response.json({ready},{status:ready?200:503,headers});
+}
 
 async function collectBody(req,max,declared) {
   if(declared!==undefined&&(!/^\d+$/.test(declared)||Number(declared)>max))return null;
@@ -52,6 +79,8 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   query.delete('__mishwar_route');
   const cleanPath = pathFromRewrite || incomingPath;
   const url = cleanPath + (query.size ? '?' + query.toString() : '');
+  const readiness=readinessPaths.has(cleanPath);
+  if(readiness&&(method!=='GET'||query.size))return failure();
   const upload=cleanPath===uploadPath||cleanPath.startsWith(uploadPath+'/');
   let limit=0;
   const candidates=typeof incoming.cookie==='string'?incoming.cookie.split(';').map(v=>v.trim()).filter(v=>v.startsWith('__Host-mishwar_captain=')):[];
@@ -73,12 +102,13 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
         !jsonType.test(incoming['content-type'] || '')) return failure();
     // Cover the Worker's JSON character limits even for multibyte input.
     limit=cleanPath.startsWith('/api/auth/')?24*1024:64*1024;
-  } else if (!['GET','HEAD'].includes(method)||!readable.has(cleanPath)) return failure();
+  } else if (!['GET','HEAD'].includes(method)||(!readable.has(cleanPath)&&!readiness)) return failure();
   try {
     const credential = workerGatewayHeaders({role:'captain',host:productionHost,env,hub:worker});
     const headers = new Headers(credential);
-    for (const name of allowedHeaders) if (typeof incoming[name] === 'string') headers.set(name,incoming[name]);
-    if(captainCookie)headers.set('cookie',captainCookie);
+    if(readiness)headers.set('accept','application/json');
+    else for (const name of allowedHeaders) if (typeof incoming[name] === 'string') headers.set(name,incoming[name]);
+    if(captainCookie&&!readiness)headers.set('cookie',captainCookie);
     let body;
     if(limit){
       body=await collectBody(req,limit,incoming['content-length']);
@@ -87,6 +117,7 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
     }
     const upstream = await fetcher(worker+url,{method,headers,redirect:'error',signal:AbortSignal.timeout(25000),...(body===undefined?{}:{body,duplex:'half'})});
     if (upstream.redirected || (upstream.status>=300 && upstream.status<400)) return failure();
+    if(readiness)return await readinessResponse(upstream);
     const kind=upstream.headers.get('content-type') || '';
     if (!/^(application\/json|text\/event-stream)(?:;|$)/i.test(kind) && ![204,205].includes(upstream.status)) return failure();
     const resultHeaders = new Headers({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});

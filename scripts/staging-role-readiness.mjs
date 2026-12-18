@@ -3,7 +3,7 @@ import {pathToFileURL} from "node:url";
 const targets = [
   ["rider", "https://mishwar-rider-staging.vercel.app/api/service-status", 200],
   ["captain", "https://mishwar-captain-staging.vercel.app/api/health", 200],
-  ["worker", "https://mishwar-api-staging.abduuallah3.workers.dev/api/health", 200],
+  ["worker_guest_guard", "https://mishwar-api-staging.abduuallah3.workers.dev/api/health", 403],
   ["admin_guest_guard", "https://mishwar-admin-staging.vercel.app/api/admin/session", 401],
 ];
 const forbidden = ["realtime","sms","payments","applepay","traffic","masked_calls","native_push","payouts","jobs"];
@@ -18,14 +18,19 @@ function validate(role, body) {
     }
     return "ok";
   }
+  if (role === "worker_guest_guard") return body?.error === "هذه البيئة مخصصة للاختبار الخاص." ? "ok" : "invalid_status";
   if (role === "admin_guest_guard") return typeof body?.error === "string" ? "ok" : "invalid_status";
   return [body?.ready, body?.operationsReady, body?.dispatchReady].every(x=>x===true) ? "ok" : "not_ready";
 }
 
-export async function stagingRoleReadiness({fetcher=fetch} = {}) {
+export async function stagingRoleReadiness({fetcher=fetch, appFetcher=fetcher} = {}) {
+  // appFetcher may represent an existing authorized hosting session. Never
+  // use it for the direct Worker check; the origin must refuse an anonymous
+  // request. Worker availability is checked separately via the Captain bridge.
   const checks = await Promise.all(targets.map(async ([role,url,expected])=>{
     try {
-      const response = await fetcher(url, {method:"GET",credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
+      const guest = role === "worker_guest_guard";
+      const response = await (guest ? fetcher : appFetcher)(url, {method:"GET",credentials:guest || appFetcher===fetcher ? "omit":"include",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)});
       const status = response.status;
       if (status!==expected) return {role,status,result:"unexpected_http"};
       if (!/^application\/json\b/i.test(response.headers.get("content-type")||"")) return {role,status,result:"invalid_status"};
