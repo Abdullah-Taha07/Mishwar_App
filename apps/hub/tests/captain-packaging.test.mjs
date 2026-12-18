@@ -15,13 +15,16 @@ function fixture(t) {
   // inside the checkout instead of depending on access to system-temp parents.
   assert.equal(resolve(fixtureParent, '../../..'), checkout);
   mkdirSync(fixtureParent, {recursive: true});
-  const root = mkdtempSync(join(fixtureParent, 'captain-package-'));
+  const workspace = mkdtempSync(join(fixtureParent, 'captain-package-'));
+  const root = join(workspace, 'hub');
+  mkdirSync(root);
   t.after(() => {
-    assert.equal(dirname(root), fixtureParent);
-    assert.ok(basename(root).startsWith('captain-package-'));
-    rmSync(root, {recursive: true, force: true});
+    assert.equal(dirname(workspace), fixtureParent);
+    assert.ok(basename(workspace).startsWith('captain-package-'));
+    rmSync(workspace, {recursive: true, force: true});
   });
   for (const name of ['scripts', 'worker', 'api', 'public', '.openai', 'package.json', 'vercel.json']) cpSync(join(app, name), join(root, name), {recursive: true});
+  cpSync(join(dirname(app), 'vercel-hub-policy.mjs'), join(workspace, 'vercel-hub-policy.mjs'));
   // Copy only the already-installed bundler and its platform binary; no install
   // or registry request is needed to exercise a real build in this temp app.
   cpSync(bundler, join(root, 'node_modules/esbuild'), {recursive: true});
@@ -121,7 +124,11 @@ test('captain version detects Vercel proxy and API fallback changes', t => {
   assert.notEqual(withRoutingChange, first);
   const fallback = 'api/backend-unavailable.js';
   writeFileSync(join(f.root, fallback), f.read(fallback) + '\n// fallback change\n');
-  assert.notEqual(f.build(), withRoutingChange);
+  const withFallbackChange = f.build();
+  assert.notEqual(withFallbackChange, withRoutingChange);
+  const policy = join(dirname(f.root), 'vercel-hub-policy.mjs');
+  writeFileSync(policy, readFileSync(policy, 'utf8') + '\n// shared routing policy change\n');
+  assert.notEqual(f.build(), withFallbackChange);
   assert.equal(existsSync(join(f.root, 'dist/public', fallback)), false);
 });
 

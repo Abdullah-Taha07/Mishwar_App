@@ -15,9 +15,13 @@ test("admin links stay in their own environment and do not trust forwarded heade
     ["mishwar-api-staging.abduuallah3.workers.dev.example.test",null]
   ];
   for (const [host,target] of cases) for (const path of ["/admin","/admin/","/admin.html"]) {
+    const key="a".repeat(64);
+    const stage=host==="mishwar-api-staging.abduuallah3.workers.dev";
+    const headers={"x-forwarded-host":"mishwar-api.abduuallah3.workers.dev"};
+    if(stage)headers["X-Mishwar-Stage-Gateway"]=key;
     const response=await hub.fetch(new Request(`https://${host}${path}?next=https://example.test`,{
-      headers:{"x-forwarded-host":"mishwar-api.abduuallah3.workers.dev"}
-    }),env,{});
+      headers
+    }),stage?{...env,MISHWAR_STAGING:"1",MISHWAR_STAGING_REQUIRE_GATEWAY:"1",MISHWAR_STAGING_GATEWAY_KEY:key}:env,{});
     assert.equal(response.status,target?302:404,host+path);
     assert.equal(response.headers.get("location"),target,host+path);
     assert.equal(response.headers.get("cache-control"),"no-store");

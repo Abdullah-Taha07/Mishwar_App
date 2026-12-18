@@ -3,6 +3,7 @@ name = "mishwar-api-staging"
 main = "dist/server/index.js"
 compatibility_date = "2026-11-11"
 workers_dev = true
+preview_urls = false
 
 [vars]
 MISHWAR_STAGING = "1"

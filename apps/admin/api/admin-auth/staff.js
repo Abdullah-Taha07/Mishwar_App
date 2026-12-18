@@ -1,4 +1,4 @@
-import {stagingGatewayHeaders, configuredHub, configuredServiceKey} from "../../../vercel-hub-policy.mjs";
+import {workerGatewayHeaders, configuredHub, configuredServiceKey} from "../../../vercel-hub-policy.mjs";
 // Same-origin browser bridge; only this server can call the Worker service gateway.
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -12,7 +12,7 @@ export default async function handler(req,res){
  const body={...req.body,sessionToken:get('__Host-mishwar_staff'),deviceToken:get('__Host-mishwar_device')};delete body.action;
  if(JSON.stringify(body).length>8192)return send(413,{error:'طلب كبير جدًا'});
  try{
-  const upstream=await fetch(`${hub}/internal/administration/staff-auth/${action}`,{method:'POST',headers:{...stagingGatewayHeaders({env:process.env, hub}),'Content-Type':'application/json','x-mishwar-key':serviceKey,'x-staff-source':String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0],'user-agent':String(req.headers['user-agent']||'')},body:JSON.stringify(body),redirect: "error", signal:AbortSignal.timeout(25000)});
+  const upstream=await fetch(`${hub}/internal/administration/staff-auth/${action}`,{method:'POST',headers:{...workerGatewayHeaders({role:"admin", host:req.headers.host, env:process.env, hub}),'Content-Type':'application/json','x-mishwar-key':serviceKey,'x-staff-source':String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0],'user-agent':String(req.headers['user-agent']||'')},body:JSON.stringify(body),redirect: "error", signal:AbortSignal.timeout(25000)});
   const data=await upstream.json(),set=[];
   const cookie=(name,value,age)=>`${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
   if(data.sessionToken){set.push(cookie('__Host-mishwar_admin','',0));set.push(cookie('__Host-mishwar_staff',data.sessionToken,28800));delete data.sessionToken;}

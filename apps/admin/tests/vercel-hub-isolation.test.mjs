@@ -115,3 +115,43 @@ test("gateway sends only its configured key to the exact staging Worker",()=>{
   assert.deepEqual(stagingGatewayHeaders({env:{...env,VERCEL_ENV:"preview"},hub:stage}),{});
   assert.throws(()=>stagingGatewayHeaders({env:{...env,MISHWAR_STAGING_GATEWAY_KEY:"bad"},hub:stage}),/Invalid staging gateway/);
 });
+
+test("production Worker Access is attached server-side for rider and all admin bridges", async t => {
+  const id = "fixture_client_id_01.access", secret = "fixture-service-secret-00000000";
+  const values = {
+    VERCEL:"1", VERCEL_ENV:"production", HUB_URL:prod, MISHWAR_STAGING:"0",
+    HUB_SERVICE_KEY:"fixture-rider-key", ADMIN_SERVICE_KEY:"fixture-admin-key",
+    ADMIN_LOGIN_PASSWORD:"fixture-owner-password-00000", ADMIN_SESSION_SECRET:"fixture-owner-signing-material-00000",
+    MISHWAR_WORKER_ACCESS:"required", MISHWAR_WORKER_ACCESS_CLIENT_ID:id, MISHWAR_WORKER_ACCESS_CLIENT_SECRET:secret,
+  };
+  const saved = Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,values);
+  t.after(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+  const fetch = t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true}));
+  const routes = [
+    [rider, hosts.rider, "GET", "/api/service-status", "/internal/services", {}],
+    [admin, hosts.admin, "GET", "/api/admin/trips", "/internal/administration/trips", {}],
+    [owner, hosts.admin, "POST", "/api/admin-auth/login", "/internal/administration/staff-auth/owner-attempt", {password: values.ADMIN_LOGIN_PASSWORD}],
+    [staff, hosts.admin, "POST", "/api/admin-auth/staff", "/internal/administration/staff-auth/session", {action:"session"}],
+  ];
+  const call = async ([handler,host,method,url,,body]) => {
+    const res = {statusCode:0,setHeader(){return this;},status(code){this.statusCode=code;return this;},end(body){this.body=body;return this;}};
+    await handler({method,url,headers:{host,origin:`https://${host}`,cookie:`__Host-mishwar_staff=${"a".repeat(64)}`,"cf-access-client-id":"browser-value"},query:{action:"login"},body},res);
+    return res;
+  };
+  for(const route of routes) {
+    const res = await call(route);
+    assert.equal(res.statusCode,200);
+    assert.ok(!String(res.body).includes(secret));
+    const [target, options] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(target,prod+route[4]);
+    assert.equal(options.redirect,"error");
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get("CF-Access-Client-Id"),id);
+    assert.equal(headers.get("CF-Access-Client-Secret"),secret);
+    assert.ok(headers.get("x-mishwar-key"));
+  }
+  delete process.env.MISHWAR_WORKER_ACCESS_CLIENT_SECRET;
+  for(const route of routes) assert.ok((await call(route)).statusCode>=500);
+  assert.equal(fetch.mock.callCount(),routes.length);
+});

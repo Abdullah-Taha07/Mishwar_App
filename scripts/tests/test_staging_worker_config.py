@@ -33,6 +33,10 @@ class StagingWorkerConfigTests(TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "unexpected staging environment variables"):
                 verify(self.prod, {**self.stage, "vars": value})
 
+    def test_version_urls_must_be_off(self):
+        with self.assertRaisesRegex(ValueError, "version URLs must be disabled"):
+            verify(self.prod, {**self.stage, "preview_urls": True})
+
     def test_no_routes_crons_or_extra_bindings(self):
         for key, value in [
 
