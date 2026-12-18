@@ -20,7 +20,7 @@ jobs:
       - name: Check out only the reviewed candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: a8f0ffeb2a264457d052205d54bbd705187b97e4
+          ref: 1348c52f41ab735165f0b792d146a3112b7741aa
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
