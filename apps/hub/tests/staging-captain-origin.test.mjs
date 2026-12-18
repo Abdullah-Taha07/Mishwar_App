@@ -15,7 +15,14 @@ test("actual Worker preflight isolates captain presence across production and st
     [production,productionCaptain,204],[production,stageCaptain,403],
     [stage,stageCaptain+".example.test",403],[stage,stage,204]
   ]){
-    const response=await hub.fetch(req(target,origin),{PUBLIC_API_ORIGINS:stageCaptain+","+productionCaptain},{});
+    const request=req(target,origin);
+    const env={PUBLIC_API_ORIGINS:stageCaptain+","+productionCaptain};
+    if(target===stage){
+      const key="a".repeat(64);
+      Object.assign(env,{MISHWAR_STAGING:"1",MISHWAR_STAGING_REQUIRE_GATEWAY:"1",MISHWAR_STAGING_GATEWAY_KEY:key});
+      request.headers.set("X-Mishwar-Stage-Gateway",key);
+    }
+    const response=await hub.fetch(request,env,{});
     assert.equal(response.status,expected);
     assert.equal(response.headers.get("access-control-allow-origin"),expected===204?origin:null);
   }
@@ -58,7 +65,7 @@ test("staging release fingerprint requires the protected Worker and a valid gate
   assert.equal((await hub.fetch(req(stage,"GET",""),env,{})).status,403);
   assert.equal((await hub.fetch(req(stage,"GET","b".repeat(64)),env,{})).status,403);
   assert.equal((await hub.fetch(req(production),{},{})).status,404);
-  assert.equal((await hub.fetch(req(stage),{MISHWAR_STAGING:"1"},{})).status,404);
+  assert.equal((await hub.fetch(req(stage),{MISHWAR_STAGING:"1"},{})).status,403);
   assert.equal((await hub.fetch(req(stage,"POST"),env,{})).status,405);
   assert.equal((await hub.fetch(req(stage),env,{})).status,503);
   try{
@@ -68,4 +75,15 @@ test("staging release fingerprint requires the protected Worker and a valid gate
     assert.equal(response.headers.get("cache-control"),"no-store");
     assert.deepEqual(await response.json(),{version});
   }finally{delete globalThis.ASSETS;}
+});
+
+test("canonical staging rejects every route if hosting omits the gate configuration", async()=>{
+  for(const flags of [{},{MISHWAR_STAGING:"1"},{MISHWAR_STAGING_REQUIRE_GATEWAY:"1"},
+    {MISHWAR_STAGING:"1",MISHWAR_STAGING_REQUIRE_GATEWAY:"0"}]){
+    const env={...flags,get DB(){assert.fail("private gate must run before storage");}};
+    for(const path of ["/","/version.json","/api/staging-release"]){
+      const response=await hub.fetch(new Request(stage+path),env,{});
+      assert.equal(response.status,403);
+    }
+  }
 });

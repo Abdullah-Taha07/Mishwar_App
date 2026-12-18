@@ -12,12 +12,14 @@ def load(name):
 def verify(prod, stage):
     if prod.get("name") != "mishwar-api" or stage.get("name") != "mishwar-api-staging":
         raise ValueError("wrong Worker target")
-    if set(stage) != {"name", "main", "compatibility_date", "workers_dev", "d1_databases", "r2_buckets", "vars"}:
+    if set(stage) != {"name", "main", "compatibility_date", "workers_dev", "preview_urls", "d1_databases", "r2_buckets", "vars"}:
         raise ValueError("unexpected staging config keys")
     if (stage["main"] != "dist/server/index.js" or stage["main"] != prod["main"]
             or stage["compatibility_date"] != prod["compatibility_date"]
             or stage["workers_dev"] is not True):
         raise ValueError("staging entry point differs")
+    if stage["preview_urls"] is not False:
+        raise ValueError("staging version URLs must be disabled")
     if stage["vars"] != {"MISHWAR_STAGING": "1", "MISHWAR_STAGING_REQUIRE_GATEWAY": "1"}:
         raise ValueError("unexpected staging environment variables")
     expected = {
@@ -36,12 +38,12 @@ def verify(prod, stage):
         if any(live[name_key] == name for live in prod[kind]):
             raise ValueError("staging resource overlaps production")
         if kind == "d1_databases":
-            if row["database_id"] != STAGING_D1_ID:
-                raise ValueError("staging database does not match the approved identifier")
             if row["migrations_dir"] != "drizzle" or any(
                 live["database_id"] == row["database_id"] for live in prod[kind]
             ):
                 raise ValueError("staging database overlaps production or wrong migrations path")
+            if row["database_id"] != STAGING_D1_ID:
+                raise ValueError("staging database does not match the approved identifier")
 
 if __name__ == "__main__":
     verify(load("wrangler.toml"), load("wrangler.staging.toml"))

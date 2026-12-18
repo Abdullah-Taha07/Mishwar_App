@@ -1,7 +1,8 @@
 // The stage can run trip flows with test identities, but must not send real
 // verification messages or use commercial integrations inherited from hosting.
+const STAGING_WORKER_HOST = 'mishwar-api-staging.abduuallah3.workers.dev';
 const STAGING_HOSTS = new Set([
-  'mishwar-api-staging.abduuallah3.workers.dev',
+  STAGING_WORKER_HOST,
   'mishwar-captain-staging.vercel.app',
 ]);
 const PROVIDER_BINDINGS = [
@@ -13,6 +14,10 @@ const PROVIDER_BINDINGS = [
   'ABLY_API_KEY', 'VAPID_PRIVATE_JWK', 'VAPID_PUBLIC_KEY', 'VAPID_SUBJECT',
   'FCM_SERVICE_ACCOUNT_JSON',
 ];
+
+export function isCanonicalStagingWorker(request) {
+  return new URL(request.url).hostname === STAGING_WORKER_HOST;
+}
 
 export function isIsolatedStage(env, request) {
   return env.MISHWAR_STAGING === '1' || (request && STAGING_HOSTS.has(new URL(request.url).hostname));

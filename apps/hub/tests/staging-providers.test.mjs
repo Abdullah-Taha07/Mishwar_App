@@ -7,6 +7,13 @@ import {isIsolatedStage, isolatedStageBindings} from '../worker/staging-provider
 const stage = 'https://mishwar-api-staging.abduuallah3.workers.dev';
 const production = 'https://mishwar-api.abduuallah3.workers.dev';
 
+function throughStageGateway(request, env) {
+  const key='a'.repeat(64);
+  request.headers.set('X-Mishwar-Stage-Gateway',key);
+  return worker.fetch(request,{...env,MISHWAR_STAGING:'1',
+    MISHWAR_STAGING_REQUIRE_GATEWAY:'1',MISHWAR_STAGING_GATEWAY_KEY:key},{});
+}
+
 test('the exact stage and deployment marker retain service bindings but discard provider settings', () => {
   const db = {};
   const env = {DB: db, RIDER_SERVICE_KEY: 'fixture', ADMIN_SERVICE_KEY: 'fixture', AUTHENTICA_API_KEY: 'fixture',
@@ -34,7 +41,7 @@ test('real stage dispatch refuses payment callbacks and background schedules bef
   let storageCalls = 0;
   const guarded = {MOYASAR_SECRET_KEY:'fixture', SCHEDULER_ENABLED:'true',
     DB:{prepare(){storageCalls++; throw Error('storage touched')}}};
-  const r = await worker.fetch(new Request(stage + '/api/payments/moyasar-webhook', {method:'POST'}), guarded, {});
+  const r = await throughStageGateway(new Request(stage + '/api/payments/moyasar-webhook', {method:'POST'}), guarded);
   assert.equal(r.status, 503);
   assert.match((await r.json()).error, /المدفوعات غير مفعّلة/);
   await worker.scheduled({}, {...guarded, MISHWAR_STAGING:'1'}, {});
@@ -46,13 +53,13 @@ test('staging service-status reports inherited native-push and payment flags ina
   const env = makeEnv();
   t.after(() => env.db.close());
   const key = 'r'.repeat(48);
-  const response = await worker.fetch(new Request(stage + '/internal/services', {
+  const response = await throughStageGateway(new Request(stage + '/internal/services', {
     headers: {'x-mishwar-key': key},
   }), {
     ...env, MISHWAR_STAGING_RIDER_KEY: key, NATIVE_PUSH_ENABLED: 'true', FCM_SERVICE_ACCOUNT_JSON: 'fixture',
     MOYASAR_ENABLED: 'true', APPLE_PAY_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_live_fixture',
     MOYASAR_PUBLIC_KEY: 'pk_live_fixture',
-  }, {});
+  });
   assert.equal(response.status, 200);
   const status = Object.fromEntries((await response.json()).features.map(x => [x.id, x.ready]));
   assert.equal(status.native_push, false);
@@ -74,7 +81,7 @@ test('stage accepts only its dedicated HTTPS route endpoint, never inherited rou
 
 test('stage status exposes only a routing configuration flag, not the endpoint',async t=>{
   const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
-  const read=async settings=>worker.fetch(new Request(stage+'/internal/services',{headers:{'x-mishwar-key':key}}),{...env,MISHWAR_STAGING_RIDER_KEY:key,...settings},{});
+  const read=async settings=>throughStageGateway(new Request(stage+'/internal/services',{headers:{'x-mishwar-key':key}}),{...env,MISHWAR_STAGING_RIDER_KEY:key,...settings});
   for(const [settings,configured] of [[{OSRM_BASE_URL:'https://private.example.test'},false],[{MISHWAR_STAGING_OSRM_BASE_URL:'https://private.example.test'},true]]){
     const reply=await read(settings);
     assert.equal(reply.status,200);
@@ -87,9 +94,9 @@ test('stage status exposes only a routing configuration flag, not the endpoint',
 test('the staging fare gateway reports unconfigured routes before writing rate limits or calling a provider',async t=>{
  const env=makeEnv(),key='r'.repeat(48);t.after(()=>env.db.close());
  const input={pickup:{name:'Test start',lat:24.7,lng:46.6},destination:{name:'Test end',lat:24.71,lng:46.61}};
- const read=k=>worker.fetch(new Request(stage+'/internal/route-estimate',{method:'POST',
+ const read=k=>throughStageGateway(new Request(stage+'/internal/route-estimate',{method:'POST',
   headers:{'x-mishwar-key':k,'content-type':'application/json'},body:JSON.stringify(input)}),
-  {...env,MISHWAR_STAGING_RIDER_KEY:key,OSRM_BASE_URL:'https://inherited.example.test'},{});
+  {...env,MISHWAR_STAGING_RIDER_KEY:key,OSRM_BASE_URL:'https://inherited.example.test'});
  assert.equal((await read('not-authorized')).status,403);
  const response=await read(key);
  assert.equal(response.status,503);
