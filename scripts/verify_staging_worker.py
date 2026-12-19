@@ -20,7 +20,12 @@ def verify(prod, stage):
         raise ValueError("staging entry point differs")
     if stage["preview_urls"] is not False:
         raise ValueError("staging version URLs must be disabled")
-    if stage["vars"] != {"MISHWAR_STAGING": "1", "MISHWAR_STAGING_REQUIRE_GATEWAY": "1"}:
+    if stage["vars"] != {
+        "MISHWAR_STAGING": "1",
+        "MISHWAR_STAGING_REQUIRE_GATEWAY": "1",
+        "REQUIRE_COMMERCIAL_ROUTES": "true",
+        "TOMTOM_ENABLED": "true",
+    }:
         raise ValueError("unexpected staging environment variables")
     expected = {
         "d1_databases": ("DB", "database_name", "mishwar-db-staging", {"binding", "database_name", "database_id", "migrations_dir"}),
