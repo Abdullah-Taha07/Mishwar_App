@@ -1,0 +1,77 @@
+diff --git a/apps/hub/worker/index.js b/apps/hub/worker/index.js
+index 59f4a05..890e220 100644
+--- a/apps/hub/worker/index.js
++++ b/apps/hub/worker/index.js
+@@ -1,4 +1,4 @@
+-import {isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
++import {isCanonicalStagingWorker, isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
+ import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
+ import {acquireMaintenanceScope,maintenanceReply,maintenanceSnapshot} from './maintenance.js';
+ import {staffAuth,authenticateStaff,guardStaff,securityAdmin,audit as staffAudit,reply as staffReply} from './staff-security.js';
+@@ -307,6 +307,10 @@ export default {
+         const started=Date.now();
+         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
+         const isolatedStage=isIsolatedStage(env,request);
++        const canonicalStage = isCanonicalStagingWorker(request);
++        if (!canonicalStage || env.MISHWAR_STAGING !== "1" || env.MISHWAR_STAGING_REQUIRE_GATEWAY !== "1") {
++            return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
++        }
+         if (isolatedStage && env.MISHWAR_STAGING_REQUIRE_GATEWAY === "1") {
+             const expected = env.MISHWAR_STAGING_GATEWAY_KEY;
+             const supplied = request.headers.get("X-Mishwar-Stage-Gateway");
+@@ -316,6 +320,19 @@ export default {
+             for(let i=0;i<64;i++) difference|=expected.charCodeAt(i)^supplied.charCodeAt(i);
+             if(difference!==0)return json({error:"هذه البيئة مخصصة للاختبار الخاص."},403);
+         }
++        // Read only the bundled fingerprint through the private staging gateway.
++        // No database, provider, diagnostic details, or credential reach this response.
++        if(path==='/api/staging-release'){
++            if(!isolatedStage || env.MISHWAR_STAGING_REQUIRE_GATEWAY!=='1')return json({error:'Not found'},404);
++            if(request.method!=='GET')return json({error:'Method not allowed'},405);
++            const asset=typeof ASSETS==='undefined' ? undefined : ASSETS['/version.json'];
++            try{
++                const version=JSON.parse(atob(asset.data)).version;
++                if(typeof version==='string' && /^v-[a-f0-9]{12}$/.test(version))
++                    return json({version},200);
++            }catch{}
++            return json({error:'Build fingerprint unavailable'},503);
++        }
+         if(isolatedStage)env=isolatedStageBindings(env);
+         if(publicApi&&request.method==='OPTIONS')return apiPreflight(request,env);
+         if(publicApi&&request.headers.has('origin')&&!allowedApiOrigin(request,env))return new Response(JSON.stringify({error:'غير مسموح'}),{status:403,headers:{'Content-Type':'application/json','Cache-Control':'no-store',Vary:'Origin'}});
+diff --git a/apps/hub/worker/staging-providers.js b/apps/hub/worker/staging-providers.js
+index 517ad3a..520295f 100644
+--- a/apps/hub/worker/staging-providers.js
++++ b/apps/hub/worker/staging-providers.js
+@@ -1,7 +1,8 @@
+ // The stage can run trip flows with test identities, but must not send real
+ // verification messages or use commercial integrations inherited from hosting.
++const STAGING_WORKER_HOST = 'mishwar-api-staging.abduuallah3.workers.dev';
+ const STAGING_HOSTS = new Set([
+-  'mishwar-api-staging.abduuallah3.workers.dev',
++  STAGING_WORKER_HOST,
+   'mishwar-captain-staging.vercel.app',
+ ]);
+ const PROVIDER_BINDINGS = [
+@@ -14,6 +15,10 @@ const PROVIDER_BINDINGS = [
+   'FCM_SERVICE_ACCOUNT_JSON',
+ ];
+
++export function isCanonicalStagingWorker(request) {
++  return new URL(request.url).hostname === STAGING_WORKER_HOST;
++}
++
+ export function isIsolatedStage(env, request) {
+   return env.MISHWAR_STAGING === '1' || (request && STAGING_HOSTS.has(new URL(request.url).hostname));
+ }
+@@ -38,8 +43,10 @@ export function isolatedStageBindings(env) {
+     MISHWAR_STAGING: '1',
+     OSRM_BASE_URL: dedicatedStageRoute(env.MISHWAR_STAGING_OSRM_BASE_URL),
+     OSRM_FALLBACK_URL: undefined,
++    REQUIRE_COMMERCIAL_ROUTES: 'false',
+     RIDER_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_RIDER_KEY),
+     ADMIN_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_ADMIN_KEY),
++    ALLOW_PUBLIC_ROUTE_QUOTES: 'false',
+     TOMTOM_ENABLED: 'false', MOYASAR_ENABLED: 'false', APPLE_PAY_ENABLED: 'false',
+     SCHEDULER_ENABLED: 'false', NATIVE_PUSH_ENABLED: 'false',
+   };

@@ -1,0 +1,44 @@
+name: Upload protected Mishwar staging rollback
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mishwar-worker-staging-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.repository == 'Abdullah-Taha07/Mishwar_App' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mishwar-worker-staging-upload
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 85ce8d9ca1b0a294cbb397e230e290bdd9a01ecd
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Prepare only the verified older staging release
+        working-directory: candidate
+        run: |
+          test "$(git rev-parse HEAD)" = 85ce8d9ca1b0a294cbb397e230e290bdd9a01ecd
+          git apply --check ../scripts/staging-upload-toolchain/protected-rollback.patch
+          git apply ../scripts/staging-upload-toolchain/protected-rollback.patch
+          npm ci --ignore-scripts --no-audit --no-fund
+          node apps/hub/scripts/build.mjs
+      - name: Install pinned uploader
+        working-directory: scripts/staging-upload-toolchain
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify isolation and rehearse upload
+        run: bash scripts/staging-upload-toolchain/rollback-upload.sh dry-run
+      - name: Upload the protected rollback version without activation
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.MISHWAR_STAGING_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MISHWAR_STAGING_CF_UPLOAD_TOKEN }}
+        run: bash scripts/staging-upload-toolchain/rollback-upload.sh upload
