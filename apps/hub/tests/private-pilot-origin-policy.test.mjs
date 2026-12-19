@@ -5,12 +5,15 @@ const hub='https://mishwar-api-private-pilot.abduuallah3.workers.dev';
 const old='https://mishwar-api.abduuallah3.workers.dev';
 const env={VERCEL:'1',VERCEL_ENV:'production',HUB_URL:hub,MISHWAR_PRIVATE_PILOT:'1',
   MISHWAR_WORKER_ACCESS:'service-token',MISHWAR_PILOT_ORIGIN_TOKEN:'a'.repeat(64),
+  MISHWAR_PILOT_ACCESS_CLIENT_ID:'i'.repeat(18)+'.access',MISHWAR_PILOT_ACCESS_CLIENT_SECRET:'s'.repeat(32),
   MISHWAR_PILOT_RIDER_KEY:'b'.repeat(64),MISHWAR_PILOT_ADMIN_KEY:'c'.repeat(64)};
 const hosts={rider:'mishwar-rider.vercel.app',captain:'mishwar-captain.vercel.app',admin:'mishwar-admin-gamma.vercel.app'};
 test('closed production pilot accepts exactly one backend and canonical Vercel hosts',()=>{
  for(const [role,host] of Object.entries(hosts)){
   assert.equal(configuredHub({role,host,env}),hub);
-  assert.deepEqual(workerGatewayHeaders({role,host,env,hub}),{'X-Mishwar-Origin-Token':env.MISHWAR_PILOT_ORIGIN_TOKEN});
+  assert.deepEqual(workerGatewayHeaders({role,host,env,hub}),{'X-Mishwar-Origin-Token':env.MISHWAR_PILOT_ORIGIN_TOKEN,
+   'CF-Access-Client-Id':env.MISHWAR_PILOT_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':env.MISHWAR_PILOT_ACCESS_CLIENT_SECRET});
+  assert.throws(()=>workerGatewayHeaders({role,host,hub,env:{...env,MISHWAR_PILOT_ACCESS_CLIENT_SECRET:undefined}}));
   for(const bad of [{HUB_URL:old},{VERCEL_ENV:'preview'},{MISHWAR_STAGING:'1'},{MISHWAR_PILOT_ORIGIN_TOKEN:undefined}]){
    assert.equal(configuredHub({role,host,env:{...env,...bad}}),'');
    assert.throws(()=>workerGatewayHeaders({role,host,hub,env:{...env,...bad}}));

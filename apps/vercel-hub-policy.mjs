@@ -98,7 +98,13 @@ export function stagingGatewayHeaders({env, hub}) {
 export function workerGatewayHeaders({role, host, env, hub}) {
   if(env.MISHWAR_PRIVATE_PILOT==="1") {
     if(hub!==pilotHub||configuredHub({role,host,env})!==pilotHub)throw new Error("Private pilot origin misconfigured");
-    return {"X-Mishwar-Origin-Token":env.MISHWAR_PILOT_ORIGIN_TOKEN};
+    const id=env.MISHWAR_PILOT_ACCESS_CLIENT_ID;
+    const secret=env.MISHWAR_PILOT_ACCESS_CLIENT_SECRET;
+    if(typeof id!=="string"||!(/^[a-zA-Z0-9_-]{16,128}\.access$/.test(id))||
+       typeof secret!=="string"||!(/^[a-zA-Z0-9_-]{24,256}$/.test(secret)))
+      throw new Error("Private pilot Cloudflare Access credentials missing");
+    return {"X-Mishwar-Origin-Token":env.MISHWAR_PILOT_ORIGIN_TOKEN,
+      "CF-Access-Client-Id":id,"CF-Access-Client-Secret":secret};
   }
   if (env.VERCEL === "1" && env.MISHWAR_STAGING === "1") {
     return stagingGatewayHeaders({env, hub});

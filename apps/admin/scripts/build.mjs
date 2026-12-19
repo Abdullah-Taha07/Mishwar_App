@@ -17,11 +17,11 @@ function files(directory,prefix=''){
  }
  return found;
 }
-const staging=process.env.MISHWAR_STAGING==='1';
+const restrictedTrial=process.env.MISHWAR_STAGING==='1'||process.env.MISHWAR_PRIVATE_PILOT==='1';
 // The closed web trial does not distribute any checked-in Android packages.
 // Retain the existing production packaging until a signed release is approved.
 const publicFiles=files('public').filter(file=>file!=='version.json'&&
- (!staging||(!file.startsWith('downloads/')&&extname(file).toLowerCase()!=='.apk'))),assets={};
+ (!restrictedTrial||(!file.startsWith('downloads/')&&extname(file).toLowerCase()!=='.apk'))),assets={};
 const fingerprint=createHash('sha256');
 function include(name){
  const data=readFileSync(join(root,name));
