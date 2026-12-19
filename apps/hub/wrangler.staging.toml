@@ -8,6 +8,9 @@ preview_urls = false
 [vars]
 MISHWAR_STAGING = "1"
 MISHWAR_STAGING_REQUIRE_GATEWAY = "1"
+# Match the routing flags already set on the isolated Worker.
+REQUIRE_COMMERCIAL_ROUTES = "true"
+TOMTOM_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
