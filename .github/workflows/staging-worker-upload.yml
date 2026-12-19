@@ -30,7 +30,8 @@ jobs:
         working-directory: candidate
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run build --prefix apps/hub
+          # Match the reviewed bundle: esbuild embeds module paths relative to cwd.
+          node apps/hub/scripts/build.mjs
       - name: Install pinned uploader without hooks
         working-directory: scripts/staging-upload-toolchain
         run: npm ci --ignore-scripts --no-audit --no-fund
