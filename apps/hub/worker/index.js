@@ -1,4 +1,5 @@
 import {privateOriginGuard} from './private-origin.js';
+import {privatePilotBindings} from './private-pilot-bindings.js';
 import {captainUploadPath,handleCaptainUpload} from './captain-upload-route.js';
 import {isCanonicalStagingWorker, isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
 import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
@@ -309,6 +310,10 @@ export default {
     async fetch(request,env,ctx){
         const originDenied=await privateOriginGuard(request,env);
         if(originDenied)return originDenied;
+        if(env.MISHWAR_PRIVATE_PILOT==='1'){
+            env=await privatePilotBindings(env);
+            if(!env)return json({code:'PILOT_NOT_READY'},503);
+        }
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
         const isolatedStage=isIsolatedStage(env,request);
@@ -378,7 +383,7 @@ export default {
         }
     },
     async scheduled(_event,env,ctx){
-        if(isIsolatedStage(env)||env.SCHEDULER_ENABLED!=='true')return;
+        if(env.MISHWAR_PRIVATE_PILOT==='1'||isIsolatedStage(env)||env.SCHEDULER_ENABLED!=='true')return;
         let scope;
         try{scope=await acquireMaintenanceScope(env,ctx,'scheduled');await runPlatformJobs(scope.env,scope.ctx)}
         catch(error){if(error?.code!=='MAINTENANCE_UNAVAILABLE')throw error}
