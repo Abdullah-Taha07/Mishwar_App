@@ -7,7 +7,7 @@ export async function tokenHash(value){return [...new Uint8Array(await crypto.su
 // An account context identifier for UI isolation, never a credential or authorization claim.
 export async function riderAccountKey(actor){return actor?tokenHash('rider:'+actor):null}
 export function smsReady(env){return authenticaReady(env)}
-export async function riderSession(env,token){if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;const hash=await tokenHash(token);const row=await env.DB.prepare('SELECT actor,phone,expires_at FROM rider_sessions WHERE token_hash=? AND expires_at>?').bind(hash,new Date().toISOString()).first();if(row)return {...row,tokenHash:hash};const account=await publicSession(env,token,'rider');return account?.phoneVerified?{actor:account.actor,phone:account.phone,tokenHash:hash}:null}
+export async function riderSession(env,token){if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;const hash=await tokenHash(token);const row=env.MISHWAR_PRIVATE_PILOT==='1'?null:await env.DB.prepare('SELECT actor,phone,expires_at FROM rider_sessions WHERE token_hash=? AND expires_at>?').bind(hash,new Date().toISOString()).first();if(row)return {...row,tokenHash:hash};const account=await publicSession(env,token,'rider');return account?.phoneVerified?{actor:account.actor,phone:account.phone,tokenHash:hash}:null}
 async function authProfile(env,session){const p=await env.DB.prepare('SELECT name,phone,email FROM riders WHERE id=?').bind('rider:'+session.actor).first();return {name:p?.name||'',phone:session.phone,email:p?.email||''}}
 async function verifyCall(env,path,form){
  if(path==='Verifications'){await sendAuthenticaOtp(env,form.To);return {status:'pending'}}
@@ -15,6 +15,7 @@ async function verifyCall(env,path,form){
  throw Error('عملية SMS غير مدعومة');
 }
 export async function handleRiderAuth(request,env){if(request.method!=='POST'||!await secretMatches(request.headers.get('x-mishwar-key'),env.RIDER_SERVICE_KEY))return aj({error:'غير مسموح'},403);let b;try{const raw=await request.text();if(raw.length>6000)throw Error();b=JSON.parse(raw)}catch{return aj({error:'بيانات غير صالحة'},400)}
+ if(env.MISHWAR_PRIVATE_PILOT==='1'&&!['password-login','session','logout'].includes(b.action))return aj({error:'التجربة مخصّصة للحسابات المجهّزة مسبقًا.',code:'PILOT_AUTH_DISABLED'},403);
  try{if(b.action?.startsWith('email-'))return await freeAuth(env,'rider',b);if(b.action?.startsWith('change-')||['phone-otp-start','phone-otp-check'].includes(b.action))return await freeAuth(env,'rider',b);if(['register','password-login','recovery-start','recovery-status','recovery-finish'].includes(b.action))return await freeAuth(env,'rider',b);const session=await riderSession(env,b.sessionToken);
  if(b.action==='session'&&!session){const free=await publicSession(env,b.sessionToken,'rider');if(free)return await freeAuth(env,'rider',b)}
  if(b.action==='session')return aj({authenticated:!!session,phoneVerified:!!session,accountKey:await riderAccountKey(session?.actor),smsConfigured:smsReady(env),profile:session?await authProfile(env,session):null});

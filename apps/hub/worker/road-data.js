@@ -15,13 +15,13 @@ export function assertPriceableRoute(env,route){
  if((route.demoProvider||route.provider==='OSRM'&&!env.OSRM_BASE_URL)&&env.ALLOW_PUBLIC_ROUTE_QUOTES!=='true')throw Error('الحجز ينتظر إعداد مزود توجيه معتمد. لا يوجد سعر قابل للتأكيد حاليًا.');
  return route;
 }
-export async function boundedRoadJson(url,options={},timeoutMs=8000,env={}){
+export async function boundedRoadJson(url,options={},timeoutMs=8000,env={},transport){
  const controller=new AbortController();let timer;
  const safeError=Symbol('localRoadError');
  const localError=(message,name='Error')=>Object.assign(Error(message),{name,[safeError]:true});
  const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(localError('انتهت مهلة خدمة الطريق. أعد المحاولة.','TimeoutError'));controller.abort()},timeoutMs)});
  const work=(async()=>{
-  const response=await maintenanceFetch(env,url,{...options,redirect:'manual',signal:controller.signal});
+  const response=await maintenanceFetch(env,url,{...options,redirect:transport?'error':'manual',signal:controller.signal},transport);
   if(!response.ok)throw localError('تعذر جلب مسار قيادة موثوق. أعد المحاولة.');
   return response.json();
  })();

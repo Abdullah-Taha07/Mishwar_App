@@ -63,7 +63,7 @@ async function collectBody(req,max,declared) {
   return Buffer.concat(chunks,bytes);
 }
 
-export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}={}) {
+export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch,rewriteEntry='/api/production-gateway'}={}) {
   const {method,url:requestUrl,headers:incoming={}} = req;
   if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'production' || env.MISHWAR_STAGING === '1' || !['required','service-token'].includes(env.MISHWAR_WORKER_ACCESS) || incoming.host !== productionHost || !['GET','HEAD','POST','PUT'].includes(method)) return failure();
   const pilot=env.MISHWAR_PRIVATE_PILOT==='1';
@@ -76,9 +76,9 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   const incomingPath = at < 0 ? requestUrl : requestUrl.slice(0, at);
   const query = new URLSearchParams(at < 0 ? '' : requestUrl.slice(at + 1));
   const captured = query.getAll('__mishwar_route');
-  if (captured.length > 1 || (incomingPath === '/api/production-gateway' && captured.length !== 1)) return failure();
+  if (captured.length > 1 || (incomingPath === rewriteEntry && captured.length !== 1)) return failure();
   const pathFromRewrite = captured.length === 1 ? '/api/' + captured[0] : '';
-  if (pathFromRewrite && incomingPath !== '/api/production-gateway' && incomingPath !== pathFromRewrite) return failure();
+  if (pathFromRewrite && incomingPath !== rewriteEntry && incomingPath !== pathFromRewrite) return failure();
   query.delete('__mishwar_route');
   const cleanPath = pathFromRewrite || incomingPath;
   const url = cleanPath + (query.size ? '?' + query.toString() : '');
@@ -137,12 +137,15 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   }
 }
 
-export default async function handler(req,res) {
-  const response = await proxyCaptainProduction(req);
+export async function writeCaptainGatewayResponse(req,res,response) {
   res.statusCode=response.status;
   for (const [key,value] of response.headers) if(key!=='set-cookie') res.setHeader(key,value);
   const cookies=response.headers.getSetCookie();
   if(cookies.length) res.setHeader('Set-Cookie',cookies);
   if(req.method==='HEAD'||!response.body) return res.end();
   await pipeline(Readable.fromWeb(response.body),res);
+}
+
+export default async function handler(req,res) {
+  return writeCaptainGatewayResponse(req,res,await proxyCaptainProduction(req));
 }

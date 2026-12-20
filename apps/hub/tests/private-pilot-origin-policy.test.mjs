@@ -32,7 +32,7 @@ test('pilot Worker rejects anonymous/wrong-role requests and a non-pilot databas
  const e={...env, DB:db, MISHWAR_ORIGIN_MODE:'service-token',
   MISHWAR_ORIGIN_CAPTAIN_TOKEN:'d'.repeat(64),MISHWAR_ORIGIN_RIDER_TOKEN:'e'.repeat(64),
   MISHWAR_ORIGIN_ADMIN_TOKEN:'f'.repeat(64),MISHWAR_PILOT_OSRM_TOKEN:'0'.repeat(64),
-  OSRM_BASE_URL:'https://router.example.test',MISHWAR_PILOT_OSRM_ORIGIN:'https://router.example.test',
+  MISHWAR_PILOT_OSRM_VPC:{async fetch(){throw Error('not called by preflight')}},
   MOYASAR_SECRET_KEY:'not-a-real-secret',AUTHENTICA_API_KEY:'not-a-real-secret'};
  const req=(path,token,method='GET')=>new Request(hub+path,{method,headers:token?{'X-Mishwar-Origin-Token':token}:{}});
  assert.equal((await privateOriginGuard(req('/version.json'),e)).status,403);
