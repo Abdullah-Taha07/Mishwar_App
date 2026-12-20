@@ -1,0 +1,18 @@
+name = "mishwar-api-private-pilot"
+main = "dist/server/index.js"
+compatibility_date = "2026-12-19"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mishwar-db-private-pilot"
+database_id = "<DATABASE_ID_FROM_PRIVATE_DEPLOYMENT_CONFIG>"
+
+[[vpc_services]]
+binding = "MISHWAR_PILOT_OSRM_VPC"
+service_id = "<SERVICE_ID_FROM_PRIVATE_DEPLOYMENT_CONFIG>"
+
+[vars]
+MISHWAR_PRIVATE_PILOT = "1"
+MISHWAR_ORIGIN_MODE = "service-token"

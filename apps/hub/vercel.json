@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "review/staging-upload-pin-1348c52": false, "review/fare-outage-20261217": false, "dot/mishwar-release-20261203-7fa7099": false, "review/private-release-candidate": false, "review/private-origin-no-billing": false, "review/private-release-followup": false } },
+  "git": { "deploymentEnabled": { "review/staging-upload-pin-1348c52": false, "review/fare-outage-20261217": false, "dot/mishwar-release-20261203-7fa7099": false, "review/private-release-candidate": false, "review/private-origin-no-billing": false, "review/private-release-followup": false, "review/private-production-unified-20261220": false } },
   "version": 2,
   "buildCommand": "npm run build",
   "outputDirectory": "dist/public",
@@ -15,7 +15,7 @@
     {
       "source": "/api/:path*",
       "has": [{"type": "host", "value": "^mishwar-captain\\.vercel\\.app$"}],
-      "destination": "https://mishwar-api.abduuallah3.workers.dev/api/:path*"
+      "destination": "/api/private-pilot-gateway?__mishwar_route=:path*"
     },
     {
       "source": "/api/:path*",

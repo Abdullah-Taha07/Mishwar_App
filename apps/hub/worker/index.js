@@ -1,4 +1,5 @@
 import {privateOriginGuard} from './private-origin.js';
+import {privatePilotBindings} from './private-pilot-bindings.js';
 import {captainUploadPath,handleCaptainUpload} from './captain-upload-route.js';
 import {isCanonicalStagingWorker, isIsolatedStage, isolatedStageBindings} from './staging-providers.js';
 import {allowedApiOrigin, apiPreflight, withApiCors} from './request-policy.js';
@@ -63,11 +64,15 @@ function signature(bytes,type){
 export async function handleApi(request,env){
     const url=new URL(request.url),user=request.headers.get('oai-authenticated-user-id');
     if(!user)return json({error:'سجّل الدخول بحسابك أولًا.'},401);
-    if(!env.DB||!env.BUCKET)return json({error:'خدمة التسجيل غير جاهزة حاليًا، حاول لاحقًا.'},503);
+    const pilot=env.MISHWAR_PRIVATE_PILOT==='1';
+    const pilotReadOnly=(request.method==='POST'&&url.pathname==='/api/login')||
+        (request.method==='GET'&&url.pathname==='/api/application');
+    if(!env.DB||(pilot?(env.BUCKET||!pilotReadOnly):!env.BUCKET))
+        return json({error:'خدمة التسجيل غير جاهزة حاليًا، حاول لاحقًا.'},503);
     
     if(request.method==='GET'&&url.pathname==='/api/application'){
         const row=await record(env,user);
-        return row?json(summary(row)):json({error:'لا يوجد طلب مسجل لهذا الحساب.'},404)
+        return row&&(!pilot||row.status==='active')?json(summary(row)):json({error:'لا يوجد طلب مسجل لهذا الحساب.'},404)
     }
     
     if(request.method==='POST'){
@@ -81,7 +86,7 @@ export async function handleApi(request,env){
             let data;
             try{data=await request.json()}catch{return json({error:'طلب غير صالح.'},400)}
             const phone=phoneNumber(data.phone),row=await record(env,user);
-            if(!phone||!row||row.phone!==phone)return json({error:'لا يوجد حساب مطابق تحت حساب الدخول الحالي. تأكد من الرقم أو سجّل ككابتن جديد.'},403);
+            if(!phone||!row||row.phone!==phone||(pilot&&row.status!=='active'))return json({error:'لا يوجد حساب مطابق تحت حساب الدخول الحالي. تأكد من الرقم أو سجّل ككابتن جديد.'},403);
             return json(summary(row))
         }
         
@@ -239,7 +244,8 @@ const worker = {
             if(url.pathname==='/api/captain-presence')return await handleCaptainPresence(request,env);
             
             if(url.pathname==='/api/health'){
-                if(!env.DB||!env.BUCKET)return json({ready:false},503);
+                const pilot=env.MISHWAR_PRIVATE_PILOT==='1';
+                if(!env.DB||(pilot?env.BUCKET:!env.BUCKET))return json({ready:false},503);
                 await env.DB.prepare('SELECT id FROM captain_applications LIMIT 1').bind().first();
                 await env.DB.prepare('SELECT application_id FROM captain_reviews LIMIT 1').bind().first();
                 await env.DB.prepare('SELECT id FROM trips LIMIT 1').bind().first();
@@ -309,6 +315,10 @@ export default {
     async fetch(request,env,ctx){
         const originDenied=await privateOriginGuard(request,env);
         if(originDenied)return originDenied;
+        if(env.MISHWAR_PRIVATE_PILOT==='1'){
+            env=await privatePilotBindings(env);
+            if(!env)return json({code:'PILOT_NOT_READY'},503);
+        }
         const started=Date.now();
         const path=new URL(request.url).pathname,publicApi=path.startsWith('/api/');
         const isolatedStage=isIsolatedStage(env,request);
@@ -378,7 +388,7 @@ export default {
         }
     },
     async scheduled(_event,env,ctx){
-        if(isIsolatedStage(env)||env.SCHEDULER_ENABLED!=='true')return;
+        if(env.MISHWAR_PRIVATE_PILOT==='1'||isIsolatedStage(env)||env.SCHEDULER_ENABLED!=='true')return;
         let scope;
         try{scope=await acquireMaintenanceScope(env,ctx,'scheduled');await runPlatformJobs(scope.env,scope.ctx)}
         catch(error){if(error?.code!=='MAINTENANCE_UNAVAILABLE')throw error}

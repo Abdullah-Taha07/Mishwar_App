@@ -1,6 +1,7 @@
 // These are distinct Workers. Never use a caller-provided URL or redirect to
 // select a Worker for a Vercel deployment.
 const productionHub = "https://mishwar-api.abduuallah3.workers.dev";
+const pilotHub = "https://mishwar-api-private-pilot.abduuallah3.workers.dev";
 const stagingHub = "https://mishwar-api-staging.abduuallah3.workers.dev";
 const productionHosts = {
   captain: "mishwar-captain.vercel.app",
@@ -17,14 +18,35 @@ const serviceKeyNames = {
   admin: ["ADMIN_SERVICE_KEY", "MISHWAR_STAGING_ADMIN_KEY"]
 };
 
+const pilotServiceKeyNames = {
+  rider:"MISHWAR_PILOT_RIDER_KEY",
+  admin:"MISHWAR_PILOT_ADMIN_KEY"
+};
+const validPilotSecret = value => typeof value==="string" && /^[a-f0-9]{64}$/.test(value);
+function pilotProject({role, host, env}) {
+  return Object.hasOwn(productionHosts,role) && env.VERCEL==="1" &&
+    env.VERCEL_ENV==="production" && env.MISHWAR_STAGING!=="1" &&
+    env.MISHWAR_WORKER_ACCESS==="service-token" &&
+    host===productionHosts[role] && env.HUB_URL===pilotHub &&
+    validPilotSecret(env.MISHWAR_PILOT_ORIGIN_TOKEN);
+}
+
 export function configuredServiceKey({role, env}) {
   if (!Object.hasOwn(serviceKeyNames, role)) return "";
+  if(env.MISHWAR_PRIVATE_PILOT==="1") {
+    const key=env[pilotServiceKeyNames[role]];
+    return validPilotSecret(key)&&key!==env.MISHWAR_PILOT_ORIGIN_TOKEN?key:"";
+  }
   const isStaging = env.VERCEL === "1" && env.MISHWAR_STAGING === "1";
   const key = String(env[serviceKeyNames[role][isStaging ? 1 : 0]] || "");
   return isStaging && key.length < 32 ? "" : key;
 }
 
 export function configuredHub({role, host, env}) {
+  if(env.MISHWAR_PRIVATE_PILOT==="1"){
+    if(!pilotProject({role,host,env}) || (role!=="captain"&&!configuredServiceKey({role,env})))return "";
+    return pilotHub;
+  }
   const configured = String(env.HUB_URL || "").trim().replace(/\/+$/, "");
   if (env.VERCEL !== "1") return configured;
   if (!Object.hasOwn(productionHosts, role)) return "";
@@ -42,6 +64,13 @@ export function configuredHub({role, host, env}) {
 // Staging must be provisioned independently; never fall back to production
 // credentials even if they are present in the staging project's environment.
 export function configuredOwnerCredentials({env}) {
+  if(env.MISHWAR_PRIVATE_PILOT==="1") {
+    const password=env.MISHWAR_PILOT_OWNER_PASSWORD;
+    const secret=env.MISHWAR_PILOT_OWNER_SESSION_SECRET;
+    if(typeof password!=="string"||password.length<16||!validPilotSecret(secret)||
+       password===env.ADMIN_LOGIN_PASSWORD||secret===env.ADMIN_SESSION_SECRET||password===secret)return null;
+    return {password,secret};
+  }
   const staging = env.VERCEL === "1" && env.MISHWAR_STAGING === "1";
   const password = env[staging ? "MISHWAR_STAGING_OWNER_PASSWORD" : "ADMIN_LOGIN_PASSWORD"];
   const secret = env[staging ? "MISHWAR_STAGING_OWNER_SESSION_SECRET" : "ADMIN_SESSION_SECRET"];
@@ -67,6 +96,16 @@ export function stagingGatewayHeaders({env, hub}) {
 // An unset mode preserves the current deployment; required mode never falls
 // back to a request without credentials.
 export function workerGatewayHeaders({role, host, env, hub}) {
+  if(env.MISHWAR_PRIVATE_PILOT==="1") {
+    if(hub!==pilotHub||configuredHub({role,host,env})!==pilotHub)throw new Error("Private pilot origin misconfigured");
+    const id=env.MISHWAR_PILOT_ACCESS_CLIENT_ID;
+    const secret=env.MISHWAR_PILOT_ACCESS_CLIENT_SECRET;
+    if(typeof id!=="string"||!(/^[a-zA-Z0-9_-]{16,128}\.access$/.test(id))||
+       typeof secret!=="string"||!(/^[a-zA-Z0-9_-]{24,256}$/.test(secret)))
+      throw new Error("Private pilot Cloudflare Access credentials missing");
+    return {"X-Mishwar-Origin-Token":env.MISHWAR_PILOT_ORIGIN_TOKEN,
+      "CF-Access-Client-Id":id,"CF-Access-Client-Secret":secret};
+  }
   if (env.VERCEL === "1" && env.MISHWAR_STAGING === "1") {
     return stagingGatewayHeaders({env, hub});
   }

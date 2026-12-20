@@ -1,4 +1,4 @@
-import {workerGatewayHeaders} from "../../vercel-hub-policy.mjs";
+import {workerGatewayHeaders,configuredHub} from "../../vercel-hub-policy.mjs";
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
@@ -63,9 +63,12 @@ async function collectBody(req,max,declared) {
   return Buffer.concat(chunks,bytes);
 }
 
-export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}={}) {
+export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch,rewriteEntry='/api/production-gateway'}={}) {
   const {method,url:requestUrl,headers:incoming={}} = req;
   if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'production' || env.MISHWAR_STAGING === '1' || !['required','service-token'].includes(env.MISHWAR_WORKER_ACCESS) || incoming.host !== productionHost || !['GET','HEAD','POST','PUT'].includes(method)) return failure();
+  const pilot=env.MISHWAR_PRIVATE_PILOT==='1';
+  const target=pilot?configuredHub({role:'captain',host:productionHost,env}):worker;
+  if(!target)return failure();
   // Vercel can pass the rewritten function URL rather than the initiating path.
   // Carry the matched route explicitly and do not forward rewrite metadata upstream.
   if (typeof requestUrl !== 'string' || /[\u0000-\u0020\u007f\\#]/.test(requestUrl)) return failure();
@@ -73,9 +76,9 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   const incomingPath = at < 0 ? requestUrl : requestUrl.slice(0, at);
   const query = new URLSearchParams(at < 0 ? '' : requestUrl.slice(at + 1));
   const captured = query.getAll('__mishwar_route');
-  if (captured.length > 1 || (incomingPath === '/api/production-gateway' && captured.length !== 1)) return failure();
+  if (captured.length > 1 || (incomingPath === rewriteEntry && captured.length !== 1)) return failure();
   const pathFromRewrite = captured.length === 1 ? '/api/' + captured[0] : '';
-  if (pathFromRewrite && incomingPath !== '/api/production-gateway' && incomingPath !== pathFromRewrite) return failure();
+  if (pathFromRewrite && incomingPath !== rewriteEntry && incomingPath !== pathFromRewrite) return failure();
   query.delete('__mishwar_route');
   const cleanPath = pathFromRewrite || incomingPath;
   const url = cleanPath + (query.size ? '?' + query.toString() : '');
@@ -87,7 +90,7 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   if(candidates.length>1||(candidates.length===1&&!sessionCookie.test(candidates[0])))return uploadFailure(401,'CAPTAIN_SESSION_INVALID');
   const [captainCookie]=candidates;
   if(upload){
-    if(env.MISHWAR_CAPTAIN_PRIVATE_UPLOAD!=='1'||query.size||incoming.origin!=='https://'+productionHost)return failure();
+    if(pilot||env.MISHWAR_CAPTAIN_PRIVATE_UPLOAD!=='1'||query.size||incoming.origin!=='https://'+productionHost)return failure();
     if(method==='POST'&&(cleanPath===uploadPath||uploadCommit.test(cleanPath)||renewCommit.test(cleanPath))){
       if(!jsonType.test(incoming['content-type']||''))return uploadFailure(415,'UPLOAD_MEDIA_TYPE');
       limit=cleanPath===uploadPath?4096:renewCommit.test(cleanPath)?1024:8192;
@@ -104,7 +107,7 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
     limit=cleanPath.startsWith('/api/auth/')?24*1024:64*1024;
   } else if (!['GET','HEAD'].includes(method)||(!readable.has(cleanPath)&&!readiness)) return failure();
   try {
-    const credential = workerGatewayHeaders({role:'captain',host:productionHost,env,hub:worker});
+    const credential = workerGatewayHeaders({role:'captain',host:productionHost,env,hub:target});
     const headers = new Headers(credential);
     if(readiness)headers.set('accept','application/json');
     else for (const name of allowedHeaders) if (typeof incoming[name] === 'string') headers.set(name,incoming[name]);
@@ -115,7 +118,7 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
       if(body===null)return uploadFailure(413,upload?'UPLOAD_TOO_LARGE_OR_LENGTH_MISMATCH':'CAPTAIN_REQUEST_TOO_LARGE_OR_LENGTH_MISMATCH');
       headers.set('content-length',String(body.length));
     }
-    const upstream = await fetcher(worker+url,{method,headers,redirect:'error',signal:AbortSignal.timeout(25000),...(body===undefined?{}:{body,duplex:'half'})});
+    const upstream = await fetcher(target+url,{method,headers,redirect:'error',signal:AbortSignal.timeout(25000),...(body===undefined?{}:{body,duplex:'half'})});
     if (upstream.redirected || (upstream.status>=300 && upstream.status<400)) return failure();
     if(readiness)return await readinessResponse(upstream);
     const kind=upstream.headers.get('content-type') || '';
@@ -134,12 +137,15 @@ export async function proxyCaptainProduction(req,{env=process.env,fetcher=fetch}
   }
 }
 
-export default async function handler(req,res) {
-  const response = await proxyCaptainProduction(req);
+export async function writeCaptainGatewayResponse(req,res,response) {
   res.statusCode=response.status;
   for (const [key,value] of response.headers) if(key!=='set-cookie') res.setHeader(key,value);
   const cookies=response.headers.getSetCookie();
   if(cookies.length) res.setHeader('Set-Cookie',cookies);
   if(req.method==='HEAD'||!response.body) return res.end();
   await pipeline(Readable.fromWeb(response.body),res);
+}
+
+export default async function handler(req,res) {
+  return writeCaptainGatewayResponse(req,res,await proxyCaptainProduction(req));
 }
