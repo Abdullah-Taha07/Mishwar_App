@@ -18,6 +18,7 @@ function harness(){
     liveMap:{invalidateSize(){}},fitLocations(){fit++},closeAddressEditor(){},icon:()=>'',mapPin:()=>'',toast(){},
     requestAnimationFrame:fn=>fn(),validPoint:p=>!!p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180,
     L:{marker(){return {addTo(){return this},setLatLng(){},remove(){}}}},
+    unresolvedAddress:p=>({...p,name:'Unresolved',resolved:false}),
     reverseAddress:async p=>({...p,name:'عنوان اختباري'}),
     document:{body:{classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}},activeElement:trigger,
       createElement:()=>bar,addEventListener:(key,fn)=>handlers.set(key,fn)},
@@ -53,7 +54,7 @@ test('invalid or superseded picks cannot confirm an old address',async()=>{
   await h.c.candidateAt({lat:24.7,lng:46.6});assert.equal(h.confirm.disabled,false);
   const old=defer();h.c.reverseAddress=()=>old.promise;
   const before=h.c.candidateAt({lat:24.71,lng:46.61});
-  assert.equal(h.confirm.disabled,true);assert.equal(h.c.getMishwarMapPickPreview().lat,24.71);
+  assert.equal(h.confirm.disabled,false);assert.equal(h.c.candidatePoint.lat,24.71);assert.equal(h.c.candidatePoint.lng,46.61);assert.equal(h.c.candidatePoint.resolved,false);assert.equal(h.c.getMishwarMapPickPreview().lat,24.71);
   await h.c.candidateAt({lat:120,lng:46.6});assert.equal(h.confirm.disabled,true);
   old.resolve({lat:24.71,lng:46.61,name:'قديم'});await before;
   assert.equal(h.confirm.disabled,true);assert.equal(h.c.candidatePoint,null);assert.equal(h.c.getMishwarMapPickPreview(),null);

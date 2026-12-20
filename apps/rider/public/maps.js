@@ -120,7 +120,7 @@ async function candidateAt(point){
  }
  if(candidateMarker)candidateMarker.setLatLng(point);
  else candidateMarker=L.marker(point,{icon:mapPin('candidate')}).addTo(liveMap);
- showMapPickPreview(point);
+ showMapPickPreview(point);candidatePoint=unresolvedAddress({lat:point.lat,lng:point.lng});confirm.disabled=false;
  label.textContent='جارٍ تحديد العنوان…';
  const named=await reverseAddress({lat:point.lat,lng:point.lng});
  if(sequence!==candidateSequence||!pickingTarget)return;
