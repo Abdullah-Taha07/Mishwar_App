@@ -43,8 +43,10 @@ export function isolatedStageBindings(env) {
     MISHWAR_STAGING: '1',
     OSRM_BASE_URL: dedicatedStageRoute(env.MISHWAR_STAGING_OSRM_BASE_URL),
     OSRM_FALLBACK_URL: undefined,
+    REQUIRE_COMMERCIAL_ROUTES: 'false',
     RIDER_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_RIDER_KEY),
     ADMIN_SERVICE_KEY: dedicatedStageKey(env.MISHWAR_STAGING_ADMIN_KEY),
+    ALLOW_PUBLIC_ROUTE_QUOTES: 'false',
     TOMTOM_ENABLED: 'false', MOYASAR_ENABLED: 'false', APPLE_PAY_ENABLED: 'false',
     SCHEDULER_ENABLED: 'false', NATIVE_PUSH_ENABLED: 'false',
   };
