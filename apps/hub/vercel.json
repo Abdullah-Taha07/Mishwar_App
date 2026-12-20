@@ -15,7 +15,7 @@
     {
       "source": "/api/:path*",
       "has": [{"type": "host", "value": "^mishwar-captain\\.vercel\\.app$"}],
-      "destination": "/api/private-pilot-gateway?__mishwar_route=:path*"
+      "destination": "https://mishwar-api.abduuallah3.workers.dev/api/:path*"
     },
     {
       "source": "/api/:path*",
