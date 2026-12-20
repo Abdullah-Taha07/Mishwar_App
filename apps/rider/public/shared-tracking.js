@@ -9,7 +9,7 @@
   const fresh=p=>validPoint(p)&&p.fresh===true&&!awaitingLocation&&Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=Date.now()+5000&&Date.now()-Date.parse(p.at)<freshFor&&online();
   if(typeof L!=='undefined'){
     map=L.map('share-map').setView([24.7136,46.6753],12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{referrerPolicy:'strict-origin-when-cross-origin',maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
   }
   function paintLocation(){
     if(stopped)return;
