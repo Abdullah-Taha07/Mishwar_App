@@ -13,16 +13,16 @@ const clientId='b'.repeat(32)+'.access';
 const clientSecret='c'.repeat(64);
 const req={method:'GET',url:'/api/private-pilot-gateway?__mishwar_route=auth/session',headers:{host:captain}};
 
-test('pilot Vercel config only changes the Captain production destination and disables git auto-deploy',()=>{
+test('canonical Captain config uses normal production while pilot branch auto-deploy stays disabled',()=>{
   const load=file=>JSON.parse(readFileSync(new URL('../'+file,import.meta.url),'utf8'));
   const canonical=load('vercel.json'), rider=load('../rider/vercel.json'), admin=load('../admin/vercel.json');
   const branch='review/private-production-unified-20261220';
-  assert.equal(canonical.rewrites[0].destination,'/api/private-pilot-gateway?__mishwar_route=:path*');
+  assert.equal(canonical.rewrites[0].destination,normal+'/api/:path*');
   assert.equal(canonical.rewrites[1].destination,'/api/staging-gateway?__mishwar_route=:path*');
   assert.equal(canonical.rewrites[2].destination,'/api/backend-unavailable');
   for (const config of [canonical,rider]) assert.equal(config.git.deploymentEnabled[branch],false);
   assert.equal(admin.git.deploymentEnabled,false);
-  assert.ok(!JSON.stringify(canonical).includes(normal));
+  assert.ok(!JSON.stringify(canonical).includes('/api/private-pilot-gateway'));
 });
 
 test('pilot gateway never falls back to the normal Worker on missing flag or an incorrect upstream',async()=>{
